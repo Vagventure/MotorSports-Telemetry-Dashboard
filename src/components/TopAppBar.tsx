@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavLink } from 'react-router-dom';
 import { NavigationTab, ThemeMode } from '../types';
 
 interface TopAppBarProps {
@@ -10,6 +11,8 @@ interface TopAppBarProps {
   onLiveSubTabChange?: (sub: string) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  /** Which series' page this is. MotoGP has no cockpit HUD, so its red button opens the race timing tab. */
+  sport?: 'f1' | 'motogp' | 'formulae' | 'gt3';
 }
 
 export const TopAppBar: React.FC<TopAppBarProps> = ({
@@ -20,17 +23,17 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   liveSubTab = 'tire',
   onLiveSubTabChange,
   theme,
-  onToggleTheme
+  onToggleTheme,
+  sport = 'f1'
 }) => {
   const isLiveTelemetryScreen = currentTab === 'live';
   const isDark = theme === 'dark';
 
   return (
-    <header className={`w-full sticky top-0 z-50 transition-colors duration-200 border-b ${
-      isDark
-        ? 'bg-[#0E0E12]/95 border-[#24242C] backdrop-blur-md text-[#FFFFFF]'
-        : 'bg-[#FFFFFF]/95 border-[#E2E2E8] backdrop-blur-md text-[#111115]'
-    }`}>
+    <header className={`w-full sticky top-0 z-50 transition-colors duration-200 border-b ${isDark
+      ? 'bg-[#0E0E12]/95 border-[#24242C] backdrop-blur-md text-[#FFFFFF]'
+      : 'bg-[#FFFFFF]/95 border-[#E2E2E8] backdrop-blur-md text-[#111115]'
+      }`}>
       {/* Top Red F1 Racing Accent Stripe */}
       <div className="h-1 w-full bg-gradient-to-r from-[#E10600] via-[#FF2A1A] to-[#990000]"></div>
 
@@ -43,7 +46,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
           >
             {/* Official F1 Red Badge */}
             <div className="bg-[#E10600] text-white font-f1-title font-black text-2xl tracking-tighter px-3 py-0.5 rounded-[3px] shadow-[0_2px_10px_rgba(225,6,0,0.4)] flex items-center group-hover:bg-[#FF1801] transition-all transform group-hover:scale-105">
-              <span>F1</span>
+              <span>MS</span>
             </div>
 
             <div className="flex flex-col">
@@ -55,17 +58,16 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
                   PRO
                 </span>
               </div>
-              <span className="text-[9px] uppercase tracking-[0.25em] font-f1-sans font-semibold text-[#888899]">
+              {/* <span className="text-[9px] uppercase tracking-[0.25em] font-f1-sans font-semibold text-[#888899]">
                 FIA Formula 1 World Championship
-              </span>
+              </span> */}
             </div>
           </div>
 
           {/* Sub-tabs if on Live view */}
           {isLiveTelemetryScreen && onLiveSubTabChange && (
-            <nav className={`hidden xl:flex gap-4 ml-4 pl-6 border-l ${
-              isDark ? 'border-[#24242C]' : 'border-[#E2E2E8]'
-            }`}>
+            <nav className={`hidden xl:flex gap-4 ml-4 pl-6 border-l ${isDark ? 'border-[#24242C]' : 'border-[#E2E2E8]'
+              }`}>
               {[
                 { id: 'pitwall', label: 'Pit Wall' },
                 { id: 'strategy', label: 'Strategy' },
@@ -77,13 +79,12 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
                   <button
                     key={item.id}
                     onClick={() => onLiveSubTabChange(item.id)}
-                    className={`font-f1-sans text-xs tracking-[0.15em] uppercase px-3 py-1 rounded transition-all font-bold ${
-                      isActive
-                        ? 'bg-[#E10600] text-white shadow-[0_2px_8px_rgba(225,6,0,0.35)]'
-                        : isDark
+                    className={`font-f1-sans text-xs tracking-[0.15em] uppercase px-3 py-1 rounded transition-all font-bold ${isActive
+                      ? 'bg-[#E10600] text-white shadow-[0_2px_8px_rgba(225,6,0,0.35)]'
+                      : isDark
                         ? 'text-[#9A9AA8] hover:text-white hover:bg-[#1C1C24]'
                         : 'text-[#666677] hover:text-[#111115] hover:bg-[#EFEFF4]'
-                    }`}
+                      }`}
                   >
                     {item.label}
                   </button>
@@ -96,62 +97,35 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
         {/* Desktop Primary Nav (for Standard views) */}
         {!isLiveTelemetryScreen && (
           <nav className="hidden lg:flex gap-8 items-center font-f1-sans text-xs uppercase tracking-[0.2em] font-bold">
-            <button
-              onClick={() => onTabChange('live')}
-              className={`py-1 relative transition-all cursor-pointer group flex items-center gap-1.5 ${
-                currentTab === 'live'
-                  ? 'text-[#E10600]'
-                  : isDark ? 'text-[#AAAAAA] hover:text-white' : 'text-[#666677] hover:text-[#111115]'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E10600] blinking-dot"></span>
-              <span>Live Telemetry</span>
-              {currentTab === 'live' && (
-                <span className="absolute -bottom-3 left-0 right-0 h-0.5 bg-[#E10600] shadow-[0_0_8px_#E10600]"></span>
-              )}
-            </button>
+            {[
+              { id: 'f1', label: 'F1' },
+              { id: 'motogp', label: 'MotoGP' },
+              { id: 'gt3', label: 'GT3' },
+              { id: 'formulae', label: 'FormulaE' },
 
-            <button
-              onClick={() => onTabChange('results')}
-              className={`py-1 relative transition-all cursor-pointer ${
-                currentTab === 'results'
-                  ? 'text-[#E10600]'
-                  : isDark ? 'text-[#AAAAAA] hover:text-white' : 'text-[#666677] hover:text-[#111115]'
-              }`}
-            >
-              <span>Calendar & Results</span>
-              {currentTab === 'results' && (
-                <span className="absolute -bottom-3 left-0 right-0 h-0.5 bg-[#E10600] shadow-[0_0_8px_#E10600]"></span>
-              )}
-            </button>
-
-            <button
-              onClick={() => onTabChange('standings')}
-              className={`py-1 relative transition-all cursor-pointer ${
-                currentTab === 'standings'
-                  ? 'text-[#E10600]'
-                  : isDark ? 'text-[#AAAAAA] hover:text-white' : 'text-[#666677] hover:text-[#111115]'
-              }`}
-            >
-              <span>Standings</span>
-              {currentTab === 'standings' && (
-                <span className="absolute -bottom-3 left-0 right-0 h-0.5 bg-[#E10600] shadow-[0_0_8px_#E10600]"></span>
-              )}
-            </button>
-
-            <button
-              onClick={() => onTabChange('drivers')}
-              className={`py-1 relative transition-all cursor-pointer ${
-                currentTab === 'drivers'
-                  ? 'text-[#E10600]'
-                  : isDark ? 'text-[#AAAAAA] hover:text-white' : 'text-[#666677] hover:text-[#111115]'
-              }`}
-            >
-              <span>Grid Drivers</span>
-              {currentTab === 'drivers' && (
-                <span className="absolute -bottom-3 left-0 right-0 h-0.5 bg-[#E10600] shadow-[0_0_8px_#E10600]"></span>
-              )}
-            </button>
+            ].map((item) => {
+              return (
+                <NavLink
+                  key={item.id}
+                  to={`/${item.id}`}
+                  className={({ isActive }) =>
+                    `py-1 relative transition-all cursor-pointer ${isActive
+                      ? 'text-[#E10600]'
+                      : isDark ? 'text-[#AAAAAA] hover:text-white' : 'text-[#666677] hover:text-[#111115]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span>{item.label}</span>
+                      {isActive && (
+                        <span className="absolute -bottom-3 left-0 right-0 h-0.5 bg-[#E10600] shadow-[0_0_8px_#E10600]"></span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              )
+            })}
           </nav>
         )}
 
@@ -161,15 +135,13 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
           <button
             onClick={onToggleTheme}
             title={isDark ? 'Switch to F1 Light Paddock Mode' : 'Switch to F1 Dark Cockpit Mode'}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded border transition-all cursor-pointer ${
-              isDark
-                ? 'bg-[#181820] border-[#30303C] text-[#E2E8F0] hover:border-[#E10600]'
-                : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#1A1A22] hover:border-[#E10600]'
-            }`}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded border transition-all cursor-pointer ${isDark
+              ? 'bg-[#181820] border-[#30303C] text-[#E2E8F0] hover:border-[#E10600]'
+              : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#1A1A22] hover:border-[#E10600]'
+              }`}
           >
-            <span className={`material-symbols-outlined text-[18px] transition-transform duration-300 ${
-              isDark ? 'text-[#FACC15] rotate-0' : 'text-[#E10600] rotate-180'
-            }`}>
+            <span className={`material-symbols-outlined text-[18px] transition-transform duration-300 ${isDark ? 'text-[#FACC15] rotate-0' : 'text-[#E10600] rotate-180'
+              }`}>
               {isDark ? 'dark_mode' : 'light_mode'}
             </span>
             <span className="hidden sm:inline font-f1-sans text-[11px] font-bold uppercase tracking-wider">
@@ -177,27 +149,31 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             </span>
           </button>
 
-          {/* Weather / Track Conditions button */}
+          {/* Weather / Track Conditions button (F1 and MotoGP only: no conditions data for the others) */}
+          {(sport === 'f1' || sport === 'motogp') && (
           <button
             onClick={onOpenWeather}
-            title="Monaco Circuit Weather"
-            className={`w-9 h-9 rounded border flex items-center justify-center transition-all ${
-              isDark
-                ? 'bg-[#181820] border-[#30303C] text-[#9A9AA8] hover:text-white hover:border-[#E10600]'
-                : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#555566] hover:text-[#111115] hover:border-[#E10600]'
-            }`}
+            title={sport === 'motogp' ? 'Track conditions' : 'Race conditions'}
+            className={`w-9 h-9 rounded border flex items-center justify-center transition-all ${isDark
+              ? 'bg-[#181820] border-[#30303C] text-[#9A9AA8] hover:text-white hover:border-[#E10600]'
+              : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#555566] hover:text-[#111115] hover:border-[#E10600]'
+              }`}
           >
             <span className="material-symbols-outlined text-[18px]">wb_sunny</span>
           </button>
+          )}
 
-          {/* Launch Cockpit Modal (F1 Racing Red Button) */}
+          {/* Launch Cockpit Modal (F1 Racing Red Button). The other series have no cockpit HUD: the button opens
+              their 'live' tab instead (MotoGP's race timing, Formula E's and GT3's race results). */}
           <button
-            onClick={onOpenLiveModal}
+            onClick={sport === 'f1' ? onOpenLiveModal : () => onTabChange('live')}
             className="bg-[#E10600] hover:bg-[#FF1801] active:scale-95 text-white font-f1-sans text-xs uppercase tracking-[0.18em] font-bold px-4 py-2 rounded shadow-[0_2px_12px_rgba(225,6,0,0.4)] transition-all flex items-center gap-2"
           >
             <span className="w-2 h-2 rounded-full bg-white blinking-dot"></span>
-            <span className="hidden sm:inline">Cockpit Feed</span>
-            <span className="sm:hidden">Live</span>
+            <span className="hidden sm:inline">
+              {sport === 'f1' ? 'Cockpit Feed' : sport === 'motogp' ? 'Race Timing' : 'Race Results'}
+            </span>
+            <span className="sm:hidden">{sport === 'f1' ? 'Live' : sport === 'motogp' ? 'Timing' : 'Results'}</span>
           </button>
         </div>
       </div>
