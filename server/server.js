@@ -1,10 +1,17 @@
 import 'dotenv/config'; // loads the .env file into process.env (must come first)
 import express from 'express';
+import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import dataRoutes from './routes/data.js';
+import { checkDatabase } from './lib/db.js';
 
 // 1. Create the app
 const app = express();
+
+// 1b. Security headers: Helmet adds a set of protective notes to every reply
+//     (no embedding in other sites, no MIME guessing, HTTPS only, ...) and removes the
+//     "X-Powered-By: Express" label. It sits first so that even 429 and 404 replies get them.
+app.use(helmet());
 
 // 2. Rate limit: each visitor (IP address) may make 600 requests per minute to /api.
 //    Opening one race replay takes about 45 requests and a page of rider photos about 60,
@@ -29,6 +36,18 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+// 4b. Same idea for the database: does Express manage to talk to PostgreSQL?
+//     The reason for a failure goes to the server log only; the browser just gets a short message.
+app.get('/api/health/db', async (req, res) => {
+  try {
+    await checkDatabase();
+    res.json({ status: 'ok' });
+  } catch (err) {
+    console.error('Database check failed:', err.message);
+    res.status(503).json({ status: 'error', error: 'Cannot reach the database.' });
+  }
+});
+
 // 5. The data routes (races, standings, replays, ...), see routes/data.js.
 //    Later, login middleware goes right here, in front of the data routes:
 //        app.use('/api', requireLogin);
@@ -50,4 +69,9 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+
+  // Try the database once at startup so a wrong password shows up straight away in this console.
+  checkDatabase()
+    .then((info) => console.log(`Database connected: database "${info.database}", ${info.version.split(',')[0]}`))
+    .catch((err) => console.warn(`Database NOT connected: ${err.message}`));
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { NavigationTab, ThemeMode } from '../types';
 
 interface TopAppBarProps {
@@ -162,6 +162,19 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             <span className="material-symbols-outlined text-[18px]">wb_sunny</span>
           </button>
           )}
+
+          {/* Sign in: opens the login page (the form only for now, no accounts exist yet) */}
+          <Link
+            to="/login"
+            title="Sign in"
+            className={`flex items-center gap-2 px-3 py-1.5 rounded border transition-all ${isDark
+              ? 'bg-[#181820] border-[#30303C] text-[#E2E8F0] hover:border-[#E10600]'
+              : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#1A1A22] hover:border-[#E10600]'
+              }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">account_circle</span>
+            <span className="hidden sm:inline font-f1-sans text-[11px] font-bold uppercase tracking-wider">Sign in</span>
+          </Link>
 
           {/* Launch Cockpit Modal (F1 Racing Red Button). The other series have no cockpit HUD: the button opens
               their 'live' tab instead (MotoGP's race timing, Formula E's and GT3's race results). */}
