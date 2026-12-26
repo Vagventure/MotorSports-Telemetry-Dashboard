@@ -8,6 +8,7 @@
  */
 
 import type { ChampionshipStandings, RaceResultView } from '../types';
+import { API_URL } from './apiUrl';
 
 export type SeriesSport = 'formulae' | 'gt3';
 
@@ -85,16 +86,16 @@ function getJson<T>(url: string, what: string): Promise<T> {
 }
 
 export function loadSeriesStandings(sport: SeriesSport, season: number): Promise<ChampionshipStandings> {
-  return getJson(`/${SERIES[sport].dir}/standings_${season}.json`, `standings for ${SERIES[sport].seasonLabel(season)}`);
+  return getJson(`${API_URL}/series/${SERIES[sport].dir}/standings/${season}`, `standings for ${SERIES[sport].seasonLabel(season)}`);
 }
 
 export function loadSeriesCalendar(sport: SeriesSport, season: number): Promise<SeriesEvent[]> {
   return getJson<{ events: SeriesEvent[] }>(
-    `/${SERIES[sport].dir}/calendar_${season}.json`,
+    `${API_URL}/series/${SERIES[sport].dir}/calendar/${season}`,
     `calendar for ${SERIES[sport].seasonLabel(season)}`
   ).then((f) => f.events);
 }
 
 export function loadSeriesResult(sport: SeriesSport, season: number, round: number): Promise<RaceResultView> {
-  return getJson(`/${SERIES[sport].dir}/results/${season}_R${round}.json`, `results for round ${round}`);
+  return getJson(`${API_URL}/series/${SERIES[sport].dir}/results/${season}/${round}`, `results for round ${round}`);
 }

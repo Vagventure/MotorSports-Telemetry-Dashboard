@@ -2,12 +2,13 @@
  * Reconstructed MotoGP race replay. MotoGP publishes no track positions, so ml/src/motogp/simulate_replay.py
  * rebuilds them: every rider crosses each official timing line (finish line and three intermediates) at exactly
  * the real time, and between two lines follows a simulated speed shape (braking for corners, accelerating out).
- * This component only plays back that file (public/motogp/replay/<year>_R<round>.json); it renders nothing for
+ * This component only plays back that file (server/data/motogp/replay/<year>_R<round>.json); it renders nothing for
  * races that have none.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeMode } from '../types';
+import { API_URL } from '../data/apiUrl';
 
 interface SimRider {
   number: number;
@@ -116,7 +117,7 @@ export const MotoGPSimReplay: React.FC<MotoGPSimReplayProps> = ({ year, round, c
     setFile(null);
     setPlaying(false);
     setT(0);
-    fetch(`/motogp/replay/${year}_R${round}.json`)
+    fetch(`${API_URL}/motogp/replay/${year}/${round}`)
       .then((res) => (res.ok && (res.headers.get('content-type') ?? '').includes('json') ? res.json() : null))
       .then((f) => live && setFile(f))
       .catch(() => live && setFile(null));

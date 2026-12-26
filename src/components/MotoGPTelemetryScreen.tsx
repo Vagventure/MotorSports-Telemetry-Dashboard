@@ -1,6 +1,6 @@
 /**
  * The MotoGP version of the telemetry page. MotoGP publishes no car-style telemetry or track positions, so
- * this page is built from the stored per-race results instead (public/motogp/results/<year>_R<round>.json,
+ * this page is built from the stored per-race results instead (server/data/motogp/results/<year>_R<round>.json,
  * written by ml/src/motogp/fetch_results.py): the winner, the race and sprint classifications, pole, the
  * fastest lap and each finisher's gap to the winner. Everything follows the race picked in the header.
  */
@@ -258,7 +258,7 @@ export const MotoGPTelemetryScreen: React.FC<MotoGPTelemetryScreenProps> = ({ th
         </section>
       </div>
 
-      {/* Reconstructed replay, for races that have one (public/motogp/replay/) */}
+      {/* Reconstructed replay, for races that have one (server/data/motogp/replay/) */}
       {round != null && <MotoGPSimReplay year={year} round={round} colorOf={colorOf} theme={theme} />}
 
       {/* Classification */}

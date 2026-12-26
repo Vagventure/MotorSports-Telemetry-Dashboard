@@ -2,13 +2,14 @@
  * MotoGP data for the site.
  *
  * Championship standings are fetched offline by ml/src/motogp/fetch_standings.py (the MotoGP
- * results API refuses requests from a browser) into public/motogp/standings_<year>.json.
+ * results API refuses requests from a browser) into server/data/motogp/standings_<year>.json.
  * Team colours and rider photos come from the API's teams list, added by the same script.
  * This module reads those files and returns the same shape as the F1 standings
  * (ChampionshipStandings in ../types), so pages can treat both sports alike.
  */
 
 import type { ChampionshipStandings, StandingsTeam } from '../types';
+import { API_URL } from './apiUrl';
 
 /** Seasons with a standings file, newest first. */
 export const MOTOGP_STANDINGS_SEASONS = [2026, 2025];
@@ -46,7 +47,7 @@ function splitName(full: string): { firstName: string; lastName: string } {
 export function loadMotoGPStandings(year: number): Promise<ChampionshipStandings> {
   let pending = cache.get(year);
   if (!pending) {
-    pending = fetch(`/motogp/standings_${year}.json`)
+    pending = fetch(`${API_URL}/motogp/standings/${year}`)
       .then((res) => {
         if (!res.ok) throw new Error(`No MotoGP standings for ${year} (${res.status})`);
         return res.json() as Promise<MotoGPStandingsFile>;
@@ -70,8 +71,8 @@ export function loadMotoGPStandings(year: number): Promise<ChampionshipStandings
 /* Calendar and race results                                            */
 /* ------------------------------------------------------------------ */
 /* Written by ml/src/motogp/fetch_results.py:
- *   public/motogp/calendar_<year>.json          every Grand Prix, with winners once held
- *   public/motogp/results/<year>_R<round>.json  race + sprint classification, pole, fastest lap */
+ *   server/data/motogp/calendar_<year>.json          every Grand Prix, with winners once held
+ *   server/data/motogp/results/<year>_R<round>.json  race + sprint classification, pole, fastest lap */
 
 export const MOTOGP_CALENDAR_SEASONS = [2026, 2025];
 
@@ -139,19 +140,19 @@ function getJson<T>(url: string, what: string): Promise<T> {
 }
 
 export function loadMotoGPCalendar(year: number): Promise<MotoGPEvent[]> {
-  return getJson<{ year: number; events: MotoGPEvent[] }>(`/motogp/calendar_${year}.json`, `calendar for ${year}`).then(
+  return getJson<{ year: number; events: MotoGPEvent[] }>(`${API_URL}/motogp/calendar/${year}`, `calendar for ${year}`).then(
     (file) => file.events
   );
 }
 
 export function loadMotoGPRaceResult(year: number, round: number): Promise<MotoGPRaceResult> {
-  return getJson<MotoGPRaceResult>(`/motogp/results/${year}_R${round}.json`, `results for ${year} round ${round}`);
+  return getJson<MotoGPRaceResult>(`${API_URL}/motogp/results/${year}/${round}`, `results for ${year} round ${round}`);
 }
 
 /* ------------------------------------------------------------------ */
 /* Rider line-up                                                        */
 /* ------------------------------------------------------------------ */
-/* Written by ml/src/motogp/fetch_riders.py into public/motogp/riders_<year>.json. */
+/* Written by ml/src/motogp/fetch_riders.py into server/data/motogp/riders_<year>.json. */
 
 export const MOTOGP_RIDER_SEASONS = [2026, 2025];
 
@@ -190,5 +191,6 @@ export interface MotoGPRiderLineup {
 }
 
 export function loadMotoGPRiders(year: number): Promise<MotoGPRiderLineup> {
-  return getJson<MotoGPRiderLineup>(`/motogp/riders_${year}.json`, `riders for ${year}`);
+  // The server already turns the photo paths into real URLs ("/api/motogp/riders/2025/93-marquez.webp").
+  return getJson<MotoGPRiderLineup>(`${API_URL}/motogp/riders/${year}`, `riders for ${year}`);
 }

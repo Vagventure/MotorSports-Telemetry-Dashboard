@@ -10,12 +10,13 @@ import {
   StandingsDriver,
   StandingsTeam,
 } from '../types';
+import { API_URL } from './apiUrl';
 
 /* ------------------------------------------------------------------ */
 /* Real championship standings                                          */
 /* ------------------------------------------------------------------ */
 /* Built offline from F1's official results by ml/src/export_f1_standings.py into
- * public/f1/standings_<year>.json. Re-run that script after a race weekend.
+ * server/data/f1/standings_<year>.json. Re-run that script after a race weekend.
  * (The DRIVERS / CONSTRUCTORS lists further down are the original sample data; the
  * Grid Drivers gallery still uses them.) */
 
@@ -29,7 +30,7 @@ interface F1StandingsFile {
   constructors: StandingsTeam[];
 }
 
-/* Race calendar: built by ml/src/export_f1_calendar.py into public/f1/calendar_<year>.json
+/* Race calendar: built by ml/src/export_f1_calendar.py into server/data/f1/calendar_<year>.json
  * (same layout as the MotoGP calendar). */
 export const F1_CALENDAR_SEASONS = [2026, 2025, 2024];
 
@@ -54,11 +55,11 @@ export interface F1CalendarEvent {
   sprintWinner?: string;
   /** e.g. "full details not published yet" */
   note?: string;
-  /** A full results file exists (public/races/<year>_R<round>.json). */
+  /** A full results file exists (server/data/races/<year>_R<round>.json). */
   hasResults?: boolean;
 }
 
-/** Full results of one race, from its summary file (public/races/<year>_R<round>.json). */
+/** Full results of one race, from its summary file (server/data/races/<year>_R<round>.json). */
 interface F1SummaryRow {
   pos: number | null;
   posText: string;
@@ -113,7 +114,7 @@ export function loadF1RaceResult(
   round: number,
   event?: Pick<F1CalendarEvent, 'country' | 'dateStart' | 'dateEnd'>
 ): Promise<RaceResultView> {
-  return fetch(`/races/${year}_R${round}.json`)
+  return fetch(`${API_URL}/races/${year}/${round}`)
     .then((res) => {
       if (!res.ok) throw new Error(`No results for ${year} round ${round} (${res.status})`);
       return res.json() as Promise<F1SummaryFile>;
@@ -140,7 +141,7 @@ export function loadF1RaceResult(
 }
 
 export function loadF1Calendar(year: number): Promise<F1CalendarEvent[]> {
-  return fetch(`/f1/calendar_${year}.json`)
+  return fetch(`${API_URL}/f1/calendar/${year}`)
     .then((res) => {
       if (!res.ok) throw new Error(`No F1 calendar for ${year} (${res.status})`);
       return res.json() as Promise<{ year: number; events: F1CalendarEvent[] }>;
@@ -153,7 +154,7 @@ const f1StandingsCache = new Map<number, Promise<ChampionshipStandings>>();
 export function loadF1Standings(year: number): Promise<ChampionshipStandings> {
   let pending = f1StandingsCache.get(year);
   if (!pending) {
-    pending = fetch(`/f1/standings_${year}.json`)
+    pending = fetch(`${API_URL}/f1/standings/${year}`)
       .then((res) => {
         if (!res.ok) throw new Error(`No F1 standings for ${year} (${res.status})`);
         return res.json() as Promise<F1StandingsFile>;
