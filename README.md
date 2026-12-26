@@ -13,7 +13,7 @@ building toward predicting lap times during that replay.
 - **Race telemetry page** (Live Telemetry tab) — pick any 2024-2026 race: the
   classification, winner, fastest lap and sectors, speed trap and the winner's
   lap-by-lap pace all switch to that race. They come from per-race files in
-  `public/races/`, built offline from FastF1, so they work without OpenF1.
+  `server/data/races/`, built offline from FastF1, so they work without OpenF1.
 - **Race replay** (under the Live Telemetry tab) — the real part of the project.
   Fetches actual position and car telemetry for a race from the
   [OpenF1](https://openf1.org) API, compresses it into a form the browser can hold
@@ -66,15 +66,15 @@ src/                    React app
   components/            screens + the RaceReplay panel
   replay/                 OpenF1 client, data packing, track geometry, playback clock,
                           race list (raceCatalog*.ts) and stored-prediction loader
-public/predictions/      per-race model predictions the replay reads (<year>_R<round>.json)
-public/races/            per-race results and pace for the telemetry page (<year>_R<round>.json)
+server/data/predictions/      per-race model predictions the replay reads (<year>_R<round>.json)
+server/data/races/            per-race results and pace for the telemetry page (<year>_R<round>.json)
 ml/                      Python ML pipeline (separate from the app above)
   src/fetch_season.py      pulls one season of FastF1 lap data
   src/fetch_practice.py    pulls the practice sessions into a separate table
   src/validate_dataset.py  automatic checks on a built lap table
   src/combine_seasons.py   stacks the per-season files into one training file
-  src/export_predictions.py   stored model replay -> public/predictions/<year>_R<round>.json
-  src/export_race_summaries.py results + laps -> public/races/<year>_R<round>.json
+  src/export_predictions.py   stored model replay -> server/data/predictions/<year>_R<round>.json
+  src/export_race_summaries.py results + laps -> server/data/races/<year>_R<round>.json
   src/export_race_catalog.py  FastF1 schedule -> src/replay/raceCatalog.generated.ts (run last)
   data/raw/                 generated training data (not committed)
   RESEARCH_LOG.md           dated log of issues and decisions

@@ -15,7 +15,20 @@ in progress, is a machine learning pipeline that predicts each driver's next lap
 time during that replay, trained on three seasons of real lap data. A first model,
 built by a collaborator, has been tested on races it never saw. In normal races it
 beats a simple three-lap average by 4 to 12%, and its weaknesses are measured and
-documented in Section 6, along with the plan to fix them. Both halves
+documented in Section 6, along with the plan to fix them. A second version, which
+also learns from the current season's earlier races, improves on it by a few
+hundredths of a second per lap on normal racing laps. A third piece predicts the
+podium before the start (Section 7). Tested on 56 races, none of the models tried,
+including Random Forest and XGBoost, picks podium finishers better than the
+starting grid. The best gives more honest probabilities, and that model's
+predictions are shown in the replay. The same approach (fetch once, check, serve
+static files) now also drives the rest of the site: real standings, calendars,
+results and line-ups for F1 and for MotoGP, and standings, results and race weather for Formula E and GT3,
+which publish no lap timing at all (Section 3.8). Every race winner the site shows, 167 across the four series,
+matches an independent source (Section 3.9). MotoGP publishes no track positions, so for all
+39 MotoGP races of 2025 and 2026 a replay was rebuilt from official sector times alone: a quasi-steady-state lap simulation
+estimates each rider's speed around every corner from the shape of the track, and that speed curve is stretched
+so every rider crosses each timing line at the real moment (Section 8). Both halves
 turned out to involve more hidden problems than expected — data that looks right
 but isn't, limits that shape the whole design, and one mistake in particular, data
 leakage, that would have made the prediction model look perfect while actually
@@ -52,6 +65,18 @@ requests from anywhere. The ML pipeline runs offline, as a batch job that builds
 training file once, so it doesn't need that constraint, and FastF1 gives richer
 per-lap detail (tyre age, track status, official results) that OpenF1 doesn't
 expose in the same clean form.
+
+MotoGP data comes from the results service behind motogp.com. It is not a documented public API: it answers
+scripts but refuses requests made from a web page, so, like FastF1, it is used only offline, by scripts that
+write the files the site reads. No series other than F1 publishes a public stream of car positions (not MotoGP,
+GT3, IndyCar or NASCAR), so a track-map replay like F1's is possible only for F1. For the others, a replay would
+have to be rebuilt from lap and sector timing; Section 8 does this for every MotoGP race of
+2025 and 2026.
+
+Formula E and GT World Challenge Europe (GT3) data comes from the series' official results pages, read as web pages
+because neither has a data API, and neither publishes lap or sector times (Section 3.8). Weather for those two series
+comes from Open-Meteo's historical service (ECMWF ERA5 reanalysis), and Wikipedia's season articles serve as the
+independent source for checking results (Section 3.9).
 
 ## 3. The replay engine
 
@@ -118,6 +143,13 @@ Two things the replay needed don't exist as API fields at all:
   driver's starting position, which made the early leaderboard wrong until the
   first overtake. Fixed by treating position data as state that persists from
   before the clock starts, not as an event that only matters if it happens after.
+- **A download cut off halfway killed the whole load.** One driver's full-race position history
+  is several megabytes. When OpenF1 was slow, the download for the first driver started and then
+  broke, and the replay stopped with a bare "Failed to fetch". The client retried failed
+  connections but not a download that broke partway, so one cut-off ended the load. Downloads are
+  now retried too, with a clear message if they keep failing. The cause was OpenF1 itself being slow:
+  from the command line, one driver's position data took more than 7 minutes and timed out, while
+  small requests worked.
 
 ### 3.6 Choosing a race, and showing stored predictions
 
@@ -131,7 +163,123 @@ Model predictions follow the same pattern. They are computed once per race and s
 the browser only reads them. Each pinned driver's card shows the predicted time for the lap in progress. Once that lap is
 finished, it shows the predicted and actual times and the difference. The actual time never appears before the lap is over,
 and safety-car, VSC and pit laps carry a label instead of an error colour, because the model was not trained on them
-(Section 6.4). So far only Silverstone 2026 has stored predictions.
+(Section 6.4). Two races have stored predictions so far: Silverstone 2026 (round 9, from the first model) and
+round 16 of 2026 (from the second model, Section 6.6). Each file records which model version and which training races
+produced it.
+
+When OpenF1 became reachable again, the lookup by date was tested live and found the round 16 session, but the replay could not
+finish loading because OpenF1 was very slow (Section 3.5). The answer was to stop depending on it for these races. An **offline
+replay pack** is built once per race from F1's own timing feed through FastF1: drivers, laps, tyre stints, weather, running order,
+and each driver's position and car-telemetry traces, served as static files and turned into exactly the data structure the OpenF1
+loader produces. A race with a pack makes no OpenF1 requests at all. Round 16 now loads in half a second and Silverstone in two,
+compared with about a minute from OpenF1 on a good day. The predictions on the driver cards were then watched during playback and
+match the stored files exactly. The trade-off is size: 12 to 15 MB per race on disk, of which about 5 MB is loaded up front.
+
+The results section of the page can also switch between the race classification and the **qualifying** classification, with
+each driver's Q1, Q2 and Q3 times, read from the same per-race files. Each driver's gap is measured against the quickest time in
+the session where they were knocked out, as F1's timing screens do. Comparing a Q1 lap with the Q3 pole time would mostly
+measure how much faster the track became in between. Finally, for races with a stored race-result prediction, the replay shows the
+model's **predicted winners** (Section 7.7), only once that race's replay has been loaded.
+
+### 3.7 Beyond the replay: real results for F1 and MotoGP
+
+The dashboard around the replay started as sample data: eight drivers, seven teams and five races, with 2023's numbers labelled 2024
+and, in one place, the wrong winner of the 2024 Monaco Grand Prix. It now shows real data throughout, and for two sports. Each sport
+has its own address (`/f1`, `/motogp`; GT3 and Formula E are placeholders), and the standings, calendar and grid pages are shared: each
+page takes the sport as a setting, and each sport's data module turns its own files into one common shape per page (standings, race
+results). Adding a sport means writing its data module, not new pages.
+
+Everything follows the approach already used for the replay and the predictions: fetch once, check, and serve static files.
+
+- **F1** (2024-2026): the drivers' and constructors' standings, every round of the calendar with winner, pole, fastest lap and sprint
+  winner, the full race and sprint classification of each race, and the season's grid with official headshots. They come from FastF1's
+  official results and the race summaries already built for the telemetry page. The standings reproduce the official final tables
+  (2024: Verstappen 437, McLaren 666; 2025: Norris 423, McLaren 833).
+- **MotoGP** (2025-2026): the riders', teams' and constructors' standings, the calendar and full results of every Grand Prix, and the
+  rider line-up with team colours and photos, from the results service behind motogp.com. That service is undocumented and refuses
+  requests made from a web page, so it, too, is fetched offline. Summing every rider's race and sprint points across all results
+  reproduces the official standings for every rider in both seasons, which is how one error was caught (Section 5.17).
+
+The generated files (now about 440 MB, almost all of it offline replay packs) are kept out of version control and rebuilt by the scripts, so a fresh copy
+of the repository has the code but not the data.
+
+### 3.8 Formula E and GT3: results without timing
+
+The site also covers Formula E (seasons 11 and 12, 2024-25 and 2025-26: 33 E-Prix) and GT3 racing through GT World
+Challenge Europe (2025 and 2026: 20 rounds, 30 races). Neither series publishes the data the F1 and MotoGP pages are
+built on. Formula E's official results pages and GT World Challenge's results pages show a classification per session
+and nothing finer: no lap times, no sector times, no positions. Formula E's timing archive, run by its timekeeper Al
+Kamel Systems, does not open without a login. A replay of either series is therefore not possible from public data,
+and the pages for these two series are deliberately smaller: championship standings, a race results page and a
+calendar, with no telemetry, replay or grid pages. (Among GT3 series, only IMSA's GTD classes in the United States
+publish lap and sector times as open files, which would allow a replay like MotoGP's.)
+
+Neither series has a data API, so the official results pages are read as web pages
+(`ml/src/formulae/fetch_formulae.py`, `ml/src/gt3/fetch_gtwc.py`), and written in the same shapes as the F1 and MotoGP
+files. The pages and screens are shared: each sport supplies its data module and the words it uses.
+
+- **Formula E:** drivers', teams' and manufacturers' standings and the race classification of every round, with
+  each driver's starting grid. The standings tables carry no wins or podiums, so these are counted from the race
+  results.
+- **GT World Challenge Europe:** the overall drivers' and teams' standings (the series has no manufacturers' title),
+  the class standings (Gold, Silver and Bronze Cup, drivers and teams; Pro cars race for the overall title), and the
+  classification of every race. The site's identifiers for the class tables change from season to season, so they
+  are read from each season's list of tables rather than fixed. An Endurance Cup round is one race; a Sprint Cup round is Race 1 and
+  Race 2. Each car has two or three drivers and a class (Pro, Gold, Silver, Bronze). The results pages give laps,
+  gaps and best laps but no race time and no points; each car's points are taken from the drivers' standings,
+  which list them per session, with the session columns mapped to rounds through the header's column spans.
+
+The race results page follows the MotoGP race timing page without the replay: the winner, each finisher's gap to
+the winner, two key figures (Formula E: the biggest climb from the grid and the retirements; GT3: the fastest lap
+and the cars not classified) and the full classification, with a Race 1 / Race 2 switch and a class filter for GT3.
+
+**Weather.** Neither series publishes weather either, so it comes from Open-Meteo's historical service: hourly
+values from ECMWF's ERA5 reanalysis (Hersbach et al., 2020) on a grid of about 25 km. That is weather at the venue
+reconstructed by a weather model, not a reading at the track: air temperature, humidity, wind, rain and cloud, but
+no track temperature, which the pages state. For GT3 the window is each race itself: the event pages' timetables
+give every race's start time (local and GMT) and the races last one hour (Sprint Cup), 24 hours (Spa), or, for the
+other Endurance Cup races, an estimate from the winner's laps and best lap. Formula E does not publish past race
+start times, so its window is race day at the venue, 10:00-22:00 local, and the pages say "rain on race day"
+rather than "wet race", since a morning shower would otherwise mark the race wet. All 30 GT3 races and 33 E-Prix
+have weather.
+
+Traps found while building these pages:
+- the GT3 calendar page uses two different date layouts in the two seasons;
+- the GT3 pages spell some names differently ("Van Der Linde" in the standings, "van der Linde" in the results),
+  which left the championship leader without a car until names were compared without case or accents;
+- Formula E's standings have no car numbers, so its official three-letter codes are taken from the race pages, and
+  it names one venue after its airport ("Sanya Fenghuang International Apt");
+- three GT3 event pages have no map link, so their coordinates come from a short table;
+- a weather window with a trace of drizzle was first labelled by its worst hour ("dry race · drizzle"); dry windows
+  are now described by their most common sky.
+
+### 3.9 Checking the results against an independent source
+
+The checks in Sections 3.7 and 5.17 compare each source with itself: points added up from the race results against
+the published standings. They cannot catch a source that is wrong, or a parser that reads the wrong column
+consistently. So every race winner the site shows was also compared with an independent source, Wikipedia's season
+articles (`ml/src/crosscheck_wikipedia.py`, reading the articles' source text through Wikipedia's public API).
+
+| Series | Races compared | Winners matching |
+|---|---|---|
+| F1 2024, 2025, 2026 | 65 | 65 |
+| MotoGP 2025, 2026 | 39 | 39 |
+| Formula E seasons 11, 12 | 33 | 33 |
+| GT World Challenge Europe 2025, 2026 (winning car of every race) | 30 | 30 |
+| **Total** | **167** | **167** |
+
+The internal checks also pass. Formula E: every driver's race points add up to their standings total, in both
+seasons. GT3: every driver's and team's standings total equals the sum of its per-session points, in the overall tables
+(264 rows) and the class tables. The
+champions' totals appear in Wikipedia's standings tables (GT3 2025: 151.5 points for the drivers' champions and
+183.5 for Team WRT; 2026: 131.5 and 152.5), and the Formula E drivers', teams' and manufacturers' champions of both
+seasons match.
+
+Reading Wikipedia's tables needed care of its own. A double-header's venue, or a GT3 round's two races, are single
+cells spanning several rows, so a plain reader assigns the wrong column on the second row: the first comparisons
+found "mismatches" that were all reading errors on this side. A small table reader that carries spanning cells down
+fixed them. Two names also differ only in form ("Carlos Sainz" and "Carlos Sainz Jr."), and one GT3 article writes
+car numbers as "No. 7" instead of "#7".
 
 ## 4. The lap-time prediction pipeline
 
@@ -246,7 +394,7 @@ a field that was never going to return data.
 The model's job is to predict each lap of a race that has already finished while that race is
 replayed. The risk is that a model which has seen the race's real lap times would "predict"
 them flawlessly (Section 5.1). The plan below is the current design. A first model has since been
-trained and tested (Section 6). It follows rules 2 to 4 but not yet rule 1, and Section 7 lists what is
+trained and tested (Section 6). It follows rules 2 to 4 but not yet rule 1, and Section 9 lists what is
 built.
 
 **1. Walk-forward training, one model per race.** For any race being replayed, the model is
@@ -539,6 +687,56 @@ keep a numeric classified position, as Russell did at Spa 2024 (20th, disqualifi
 A car that retires after 90% of the distance is classified and keeps its position, but is printed as a retirement (DNF), for
 example Verstappen at Silverstone 2026. Each case is now handled explicitly.
 
+### 5.15 A race that was not where its name said
+
+Round 16 of 2026 is named the Bahrain Grand Prix, and it was treated as a Bahrain race until its circuit numbers were compared
+with Sakhir's. Both FastF1 and OpenF1 give the venue as Kuala Lumpur, and the circuit is measurably different: an estimated
+5,466 m against 5,358 to 5,360 m at Sakhir in 2024-25, average speed 207.5 against 215 to 216 km/h, and 56 laps instead of 57.
+The cross-season circuit check (Section 5.13) did not flag it, and that was correct: it compares races by venue, and this is a
+different venue. The consequence is for the model. No earlier season contains this circuit, so it was predicting a track it had
+never seen, which is part of why round 16 is so much harder than Silverstone. The lesson is the same as in Section 5.14: a label
+can be accurate (it was the Bahrain Grand Prix) and still mislead.
+
+### 5.16 Two traps in building the race-level data
+
+**Qualifying positions that contradict the times.** In 7 of 64 races, FastF1's qualifying positions are inconsistent while its
+lap times are fine. Monaco 2024 has two drivers in 14th and two in 15th, and ranks Alonso, knocked out in Q1, above Magnussen, who
+reached Q2. In those races the order is rebuilt the way F1 classifies qualifying: the deepest session reached first, then the
+given order, then lap time. One limitation remains: a qualifying disqualification does not show in the times, so it cannot be
+rebuilt (Gasly at Baku 2024 appears 15th). One race, Miami 2025, had no qualifying session in the local cache. It uses the
+qualifying position already stored in the lap dataset, which is real but has no Q1/Q2/Q3 times, and no values are invented. The
+lap dataset's own qualifying position comes from the same source, so it should be checked for these races before it is used as a
+model input.
+
+**A column that turned to decimals.** The practice long-run pace came out completely empty. The track status is a string of
+digits ("1" for green), but when three seasons of practice laps were combined, one season's blank cell made the whole column
+numeric, so "1" became "1.0" and no lap counted as green. Reading the column as text fixed it. The same trap applies to any
+multi-season combination of that column.
+
+### 5.17 Results that only a cross-check could catch
+
+Moving from one race to whole seasons of two sports multiplied the number of places where data can be quietly wrong. Three cases are
+worth recording, because each one produced plausible output.
+
+**A restarted race.** The 2026 Catalan MotoGP race was red-flagged and restarted. The results service lists two race sessions: the
+stopped first part, which awards no points, and the restart, which is the official result. The first version of the fetch took the
+first one and named the wrong winner (Acosta, where Di Giannantonio won). Nothing looked wrong on the page. It was caught only because
+every rider's race and sprint points, summed across the season, were compared with the official standings: 2025 matched exactly, 2026
+did not. The latest session of each kind is now used, and both seasons match.
+
+**A backup source with other names.** For an F1 race whose detailed timing is not yet published, FastF1 falls back to a secondary
+results source that names teams differently ("Red Bull" for "Red Bull Racing", "RB F1 Team" for "Racing Bulls") and has no team
+colours. The first standings built with it showed 15 teams instead of 11. Such races are now detected by their missing colours, and
+their team names are mapped to the official ones through the drivers' car numbers.
+
+**Names that do not line up.** The parts of the MotoGP service disagree on team names ("Honda HRC" and "Honda HRC Castrol"), so teams
+are matched through their riders instead. Matching riders by surname alone linked Yamaha's test team to a different team, because two
+riders are called Fernandez; surname and race number together do not collide.
+
+A process lesson came with this work as well. When one script was first handed over, its output was described as tested before it had
+been run. It was then run and checked, and the error was stated plainly. The rule since is the one this paper keeps returning to: a
+result is reported only after it has been produced and checked.
+
 ## 6. A first model: results, drawbacks and the plan to improve it
 
 ### 6.1 The model
@@ -559,7 +757,8 @@ total the notebook reads 23 of the dataset's 57 columns and ignores the other 34
 ### 6.2 How it was tested
 
 The model was scored on three 2026 races it had never seen: Japan (round 3), Britain at Silverstone (round 9) and Bahrain
-(round 16). The notebook was not edited. A small runner executed its code unchanged and only swapped the race being replayed.
+(round 16). Round 16 carries the Bahrain Grand Prix name but was held in Kuala Lumpur, on a circuit no earlier season contains
+(Section 5.15); this paper calls it Bahrain after the event name. The notebook was not edited. A small runner executed its code unchanged and only swapped the race being replayed.
 Every lap was predicted using only the laps before it, as it would be live.
 
 Laps were scored in two groups. The first is green-flag racing laps, which are what the model was trained for. The second is
@@ -645,20 +844,509 @@ the commitments:
 10. **The collaborator's next version is scored first.** It goes through the same test before anything else is tried, and the
     comparison is reported whichever model wins.
 
-## 7. Current status
+### 6.6 The second version
+
+The collaborator's second version keeps the inputs and the design. It changes the training data, adding the 2026 races that came
+before the one being predicted: the first step towards walk-forward training (commitment 3). Its training filter had a bug. It
+applied the round limit to every season, so it also dropped the later rounds of 2024 and 2025. For Silverstone it trained on
+24 races instead of 56. Both the version as written and a corrected one were scored against the first model on the same laps.
+
+| Green-flag laps, mean error | Silverstone | Bahrain |
+|---|---|---|
+| Three-lap baseline | 0.471 s | 1.738 s |
+| First model | 0.415 s | 1.062 s |
+| Second, as written | 0.415 s | 1.013 s |
+| Second, filter corrected | 0.402 s | 1.063 s |
+
+Resampling the drivers shows the corrected version's gain at Silverstone is real but small (0.014 s, about 3%). At Bahrain it
+improves the steady part of the race (lap 19 on, 0.029 s) but not the chaotic early laps. The version as written does better at
+Bahrain and no better at Silverstone, where its cut-down training set cancels the benefit. Adding the current season's races
+therefore helps on normal racing laps, as the walk-forward argument predicted, but by hundredths of a second.
+
+**Round 16, trained up to race 15.** The collaborator's notebook, run exactly as written, trains on everything up to race 15
+and predicts race 16, the last completed race. Because of the filter bug, "up to race 15" in practice means rounds 1 to 15 of
+each of the three seasons, 45 races, rather than every race before it, which would be 63. Its results on the 631 green-flag laps
+that every model predicted:
+
+| Round 16, green-flag laps | Mean error | Gain over baseline | Within 0.5 s | Within 1 s |
+|---|---|---|---|---|
+| Three-lap baseline | 1.738 s | none | 50% | 68% |
+| First model (2024-25) | 1.062 s | 39% | 59% | 78% |
+| Second model (up to race 15, as written) | 1.013 s | 42% | 62% | 80% |
+
+The improvement over the first model is 0.049 s per lap, and resampling the drivers puts it between 0.006 and 0.097 s, so it is
+real. From lap 19 on it is 0.029 s (0.004 to 0.063 s). On the 38 laps run on intermediate and wet tyres the error fell from 1.84 to
+1.50 s, below the baseline's 1.72 s for the first time, but that sample is too small to rely on. These predictions are now stored
+for the replay (Section 3.6).
+
+The drawbacks in Section 6.4 are largely unchanged. Safety-car, VSC and pit laps still miss by 17 to 28 seconds at this race, the
+largest miss (23.7 s) is the same, and the same 52 driver-laps have no prediction. On the direction question the F1 score is 0.653,
+still below the 0.716 of a rule that always answers "slower". Point 4 is now partly addressed: the second version does learn from
+earlier 2026 races, but with the filter bug its training set shrinks for early-season races (for Japan, round 3, it would be six
+races), so the corrected filter should be used.
+
+### 6.7 The third version, and a pit-stop model
+
+The collaborator's third notebook keeps the lap-time design and adds three things. First, it fixes the training filter (Section 6.6)
+so that each prediction uses every race before the target. Second, three traffic inputs: whether the gap to the car ahead is shrinking,
+whether the car is in dirty air, and how fast the car ahead is. Third, a new **pit-stop model**: for every lap, the chance that each
+driver pits at the end of it. It uses tyre age and compound, the loss of pace, how many cars pitted the lap before, and whether the
+previous lap was under a safety car. Its probabilities are calibrated, so that a 10% chance means roughly 10%. The notebook also
+includes leak tests that deliberately corrupt every result from a given lap onwards and confirm that no prediction changes, and an
+interactive dashboard that steps through a race lap by lap.
+
+On round 16 of 2026, as saved in the notebook, the pit-stop model ranks a lap where the driver pits above one where he does not 78% of
+the time (AUC 0.783). Its average precision is 0.25 against a chance level of 0.064, about four times better than guessing. Half of
+the real stoppers are among its top picks for that lap. The third lap-time version's errors (1.08 s mean, 0.35 s median) were measured
+on the notebook's own set of 644 laps, not the 631-lap set used for the earlier comparison, so they cannot yet be ranked against
+Sections 6.3 and 6.6. Scoring all versions on the same laps is the next step, as commitment 1 in Section 6.5 requires.
+
+## 7. A race-result model: predicting the podium
+
+### 7.1 The question and the data
+
+The second model asks a different question from the first: **before lights out, which three drivers will finish on the
+podium?** That needs a different shape of data. Instead of one row per lap, the race-level dataset has one row per driver per
+race: 1,310 rows covering all 64 races, built from local data only (`race_results_all_raw.csv`, `ml/src/build_race_dataset.py`).
+
+Every input is something known before the start:
+- **The weekend so far:** grid position after penalties, qualifying position and gap to the quickest Q1 lap, practice pace
+  (best lap, and the median of the best long run), and the sprint result on sprint weekends.
+- **History, from earlier races only:** points to date, recent finishes, podiums, wins and retirements, team podiums and
+  reliability, the driver's best previous result at the venue, and recent pace form.
+
+History columns are built by walking the races in date order, and a race joins the history only after all of its rows are
+written, so a later race cannot leak into an earlier one. The checks pass: each of the 64 races has exactly one winner and
+three podium finishers, the history columns are empty for the first race, season points restart at zero, and the points
+column reproduces the official 2025 final standings (Norris 423, Verstappen 421, Piastri 410). Building it uncovered two data
+traps (Section 5.16).
+
+### 7.2 What the data says before any model
+
+The exploration used only races before the first test race (Silverstone 2026), so nothing about the test races shaped the
+choices. Three findings decided the design:
+
+- **Many inputs are near-duplicates.** Grid and qualifying position correlate at 0.98, driver and constructor points at 0.95,
+  driver and team form at 0.91, and driver and team podiums at 0.83. A linear model given both members of such a pair splits
+  the weight between them unpredictably, so one input was kept from each cluster.
+- **The grid carries most of the signal.** Grid and qualifying position have the strongest link to a podium (rank correlation
+  -0.53), followed by podiums in the last five races (+0.52) and recent form (-0.48). Practice long-run pace has almost none
+  (-0.10), most likely because teams' fuel loads are unknown.
+- **The grid is already a strong predictor.** Pole finished on the podium 80% of the time, P2 75% and P3 52%. Taking the top
+  three on the grid as the predicted podium names 69% of podium finishers.
+
+### 7.3 Models and how they were tested
+
+**Logistic regression** was the first model. It multiplies each input by a weight, adds the results, and turns the total into a
+probability, so its weights can be read directly. It used six inputs, one per cluster: grid position, Q1 gap, best practice gap,
+podiums in the last five races, driver form, and team retirement rate. Missing values were filled with the training median and
+the inputs standardised, so the weights can be compared with each other.
+
+Two tree-based models were then added. Unlike logistic regression, they are not confused by near-duplicate inputs, and they
+can learn that pole is worth much more than the step from P2 to P3. A **Random Forest** (500 trees, each trained on a random
+sample of rows and inputs, voting together) and **XGBoost** (300 small trees built one after another, each correcting the last)
+were each run on the six inputs and on all twenty. None was tuned.
+
+**The test.** Every race from 2024 to 2026 was predicted by models trained only on the races before it, skipping the first 8
+because there is too little history to train on. That gives 56 test races and 168 podium places. Plain accuracy was not used:
+85% of drivers miss the podium, so a model that always says "no" is 85% accurate and useless. The scores are podium places
+named (from each method's top three), exact podiums, winners named, and log-loss, which judges the probabilities themselves
+(lower is better). The baseline is the top three on the grid, with each grid slot's historical podium rate as its probability.
+
+### 7.4 Results
+
+| Model | Podium places named (of 168) | Exact podiums | Winners named (of 56) | Log-loss |
+|---|---|---|---|---|
+| Grid baseline | 114 (67.9%) | 14 | 32 (57%) | 0.225 |
+| Random Forest, 20 inputs | 114 (67.9%) | 14 | 33 (59%) | **0.206** |
+| Random Forest, 6 inputs | 113 (67.3%) | 12 | 29 (52%) | **0.206** |
+| XGBoost, 20 inputs | 112 (66.7%) | 13 | 27 (48%) | 0.250 |
+| Logistic regression, 6 inputs | 111 (66.1%) | 14 | 32 (57%) | 0.223 |
+| XGBoost, 6 inputs | 107 (63.7%) | 9 | 29 (52%) | 0.248 |
+
+**No model beats the grid at naming the podium.** Resampling the races 5,000 times, the 95% range for every model's difference
+from the grid includes zero; the Random Forest with 20 inputs, for example, is level with the grid with a range of seven podium
+places either way. In 36 to 44 of the 56 races, each model names exactly as many podium finishers as the grid does.
+
+**One real difference is in the probabilities.** Both Random Forests pick the same drivers as the grid but attach better
+probabilities to them (log-loss 0.206 against 0.225), so their "70%" is closer to a true 70%. The XGBoost models are the
+weakest: untuned on this little data they are over-confident, and their probabilities are the worst of all.
+
+On the two races studied in detail, every model behaves like the grid: two of three podium finishers at Silverstone, where
+the pole-sitter (Antonelli, 85% in the logistic model) finished 15th, and all three at round 16.
+
+### 7.5 What the models lean on
+
+Every model's most important input is grid position. In the logistic regression it has by far the largest standardised weight
+(about -2.2: one typical step back on the grid cuts the odds of a podium to roughly an eighth). The other weights are small
+adjustments around it: Q1 gap -0.5, form -0.3, recent podiums +0.3, practice gap -0.3, team retirement rate -0.1. They barely
+change between models trained on 56 and on 63 races, so they are stable rather than noise.
+
+Given all twenty inputs, the Random Forest splits the credit for the starting order between grid position (0.23 of its
+decisions) and qualifying position (0.18). That is the duplicate effect seen in Section 7.2: the two carry the same information
+and share the credit. It does not hurt a tree model's predictions, but it means that the importance of correlated inputs has
+to be read together, never one input at a time.
+
+### 7.6 Reading the result
+
+The model type is not the bottleneck; the inputs are. Almost everything that is knowable before the start is already in the
+grid order, and the other pre-race inputs only adjust it, by too little to change who is picked. That is a finding, not a
+failure: the comparison with the grid is what showed it, as the comparison with the three-lap average did for the lap-time
+model (Section 6). To beat the grid, a model needs information the grid does not contain, such as race pace on a heavy fuel
+load, the likely tyre strategy, or reliability over a longer history. Alternatively, the problem can be reframed so that
+drivers are scored against each other within a race, instead of as twenty separate yes-or-no questions.
+
+### 7.7 In the replay
+
+The 20-input Random Forest was chosen for display, as the model with the best probabilities. Like the lap-time predictions, it
+is run once per race and its output stored (`public/podium/<year>_R<round>.json`, by `ml/src/export_podium_predictions.py`),
+trained only on the races before that race. The stored numbers match the notebook exactly: Silverstone 2026 Antonelli 65%,
+Leclerc 56%, Hamilton 54% (actual podium: Leclerc, Russell, Hamilton); round 16 Verstappen 84%, Antonelli 65%, Hamilton 61%
+(actual: the same three). The replay shows them as "Predicted winners" in a corner of the track map, only once a replay of that
+race is loaded. The percentages are each driver's chance of a podium, not of winning, which the box states.
+
+The notebook that holds the exploration, the models and the charts is `ml/notebooks/race_podium_model.ipynb`. It is generated
+and run by `ml/src/make_podium_notebook.py`, so it can be rebuilt exactly.
+
+## 8. Reconstructing MotoGP replays from timing alone
+
+### 8.1 The problem
+
+The F1 replay (Section 3) draws each car where F1's own position feed says it was, several times a second. MotoGP
+publishes nothing like that. What it does publish, as PDF documents for every session, is timing: the moment each rider
+crossed each of four timing lines on every lap (the finish line and three intermediate points, i1 to i3). That is four
+known points per lap; the rest of the lap is unknown. A replay has to fill the gaps.
+
+The obvious way, dividing each sector's length by its time and moving the rider at that constant speed, would show riders
+taking a hairpin at the same pace as the straight before it. Instead, the gap is filled with a speed curve from a simple
+physics model of the circuit, and that curve is then stretched so that every real crossing time is hit exactly. The first
+race done this way is the 2026 Indonesian Grand Prix (round 17, Mandalika, 27 laps, 21 starters), and Sections 8.2-8.8
+use it as the worked example. Sections 8.9-8.11 extend the method to all 39 races of 2025 and 2026. The script is
+`ml/src/motogp/simulate_replay.py`.
+
+### 8.2 The timing data
+
+The "Analysis" sheet lists, for every rider and lap, the lap time, the four sector times T1 to T4 and the lap's top
+speed. Its pages are laid out in two columns side by side, which plain text extraction mixes together, so each half of a
+page is read separately. Markers in the table are handled: `*` (a time cancelled for track limits; the time itself is
+still what happened), `P` (a lap ending in the pit lane) and `unfinished` (the lap a rider did not complete). Two
+documents disagree on the lap length: the starting grid sheet says 4,423 m, the Analysis sheet 4,301 m. The race distance
+settles it (116.127 km over 27 laps = 4,301 m).
+
+Check: the winner's 108 sector times add up to 40:46.582, the official race time, to the millisecond.
+
+### 8.3 The track and the timing lines
+
+The circuit's centre line comes from OpenStreetMap, where Mandalika is mapped as one-way (so the order of its points is
+the direction of travel) and measures 4,302 m against the official 4,301 m. Its points are 10 to 545 m apart, so the line
+is resampled every metre and smoothed (a Gaussian average over about 10 m) so that corners become arcs.
+
+The sector lengths are not published anywhere. They were recovered from the Analysis sheet itself: its small track map is
+drawn as vector shapes, not as a picture, so the outline and the leader lines from each label to the track can be read
+as coordinates. The outline was laid over the OpenStreetMap line with a similarity transform (rotation, scale and
+shift, fitted by least squares over every starting point and both directions; average misfit 5 m), and the point where
+each leader line touches the track was projected onto it. This gives sectors of 1,171, 1,170, 797 and 1,162 m.
+
+One trap: the finish-line label reads "fls" when the PDF's text is extracted, but it is two labels drawn side by side,
+"fl" (finish line, white on red) and "s" (speed trap, dark on grey). Read as one word, it put the finish line on the speed
+trap's leader line, 350 m too far down the straight. The labels were separated character by character, which also gave
+the speed trap's position (348 m after the finish line).
+
+### 8.4 Speeds around the lap: a quasi-steady-state lap simulation
+
+The speed curve comes from a quasi-steady-state (QSS) lap simulation, the simplest of the lap-time methods used in
+motorsport engineering (Siegler, Deakin and Crolla, 2000). "Steady state" means that every point of the lap is treated
+as if the bike had been in that exact condition for a while (a constant lean in a corner, or a constant pull on a
+straight), so the bike's state at a point depends only on the track there and the speed it arrives with. "Quasi"
+means the speed is still allowed to change from one point to the next, within the limits below. What it leaves out is the
+time it takes to change state: leaning in and out, weight moving forward under braking, tyres heating up, and each
+rider's own style.
+
+**Step 1: a speed limit for every metre, from the track's shape.** The curvature κ at each metre is the rate at which the
+track's heading θ turns, and the corner radius is its inverse:
+
+```
+κ(s) = dθ/ds          R(s) = 1 / |κ(s)|
+```
+
+A bike going round a curve of radius R at speed v needs a sideways acceleration of v²/R, and its tyres can provide at
+most a_lat (the grip). So the fastest it can take that metre is:
+
+```
+v_corner(s) = √( a_lat / |κ(s)| ) = √( a_lat × R(s) )
+```
+
+With 1.5 g of grip, a 30 m hairpin allows about 76 km/h and a 200 m sweeper about 196 km/h; on a straight R is very large
+and the limit is effectively infinite.
+
+**Step 2: how much speed can change in one metre.** For a constant acceleration a over a distance Δs:
+
+```
+v(s + Δs)² = v(s)² + 2 a Δs
+```
+
+Speed is gained per second, but the simulation steps per metre, and a faster bike spends less time on each metre, so it
+gains less speed per metre. That is why the formula works on speed squared. The acceleration available at speed v is
+the smaller of two limits, minus air drag; braking is limited by the rear wheel lifting, and drag helps it:
+
+```
+a_accel(v) = min( a_wheelie , P/(m v) ) − c_d v²          (P/(m v): power = force × speed, so less push when fast)
+a_brake(v) = a_stoppie + c_d v²
+c_d        = ½ ρ C_d A / m                                 (air density ρ, drag area C_d A, mass m)
+```
+
+| Quantity | Value | Source |
+|---|---|---|
+| Grip a_lat | 1.52 g | calibrated to this race (Section 8.5) |
+| Wheelie limit a_wheelie | 1.0 g | typical MotoGP launch (0-100 km/h in about 2.6-3 s) |
+| Braking limit a_stoppie | 1.35 g | typical MotoGP braking |
+| Power per kilogram P/m | 1,000 W/kg (upper bound reached) | calibrated, capped at a realistic value |
+| Drag c_d | 0.00078 per metre | ½ × 1.2 kg/m³ × 0.3 m² ÷ 230 kg (bike and rider) |
+
+**Step 3: two passes, keeping the lowest speed.** The corner limits alone would let the bike arrive at a hairpin at
+300 km/h and drop to 76 km/h instantly. Two passes fix that:
+
+- *Forward pass* ("how fast could I be here, given where I came from?"): starting from the slowest corner, walk
+  forward one metre at a time, setting `v[i+1] = min( v[i+1], √(v[i]² + 2 a_accel(v[i]) Δs) )`. This builds the
+  acceleration out of each corner.
+- *Backward pass* ("how fast can I be here and still make the next corner?"): walk backwards, setting
+  `v[i−1] = min( v[i−1], √(v[i]² + 2 a_brake(v[i]) Δs) )`. This builds the braking zone before each corner.
+
+Each pass only ever lowers a speed, so the result respects the corner limit, the acceleration limit and the braking limit
+at every metre at once. The braking point is never specified: it appears where the backward pass first becomes lower than
+the forward pass. Because a circuit is a loop with no natural start, both passes start from the slowest corner, the one
+point whose speed nothing can raise. A worked example on a 500 m piece of track (50 m steps, constant 8 m/s² acceleration
+and 12 m/s² braking, a 72 km/h corner at 0 m and 400 m), in km/h:
+
+| Metre | 0 | 50 | 100 | 150 | 200 | 250 | 300 | 350 | 400 | 450 | 500 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Forward pass | 72 | 125 | 161 | 190 | 216 | 239 | 260 | 279 | 72 | 125 | 161 |
+| Backward pass | 360 | 338 | 314 | 288 | 260 | 228 | 190 | 144 | 72 | – | – |
+| **Lowest** | 72 | 125 | 161 | 190 | **216** | **228** | 190 | 144 | 72 | 125 | 161 |
+
+The bike accelerates to about 228 km/h, brakes from around 225 m, and reaches the hairpin at the corner's limit.
+
+The lap time of the profile is the sum of the time spent on each metre, `τ = Σ Δs / v(s)`.
+
+### 8.5 Calibration, and the shape of the track
+
+Two of the numbers are tuned on the race itself, each by bisection. Power is set so that the speed at the speed trap
+matches the median measured top speed (311 km/h). Grip is set so that the profile's lap equals the median racing lap
+(91.0 s, laps 2 onwards, slowest tenth left out). The two are alternated until both settle.
+
+The first calibration needed 2.1 g of grip, which is too much for a motorcycle. The cause was the map: OpenStreetMap
+draws a bend as a few straight pieces, and lightly smoothed, those kinks become tighter than the real bend, so the model
+had to corner harder to make the lap time. The amount of smoothing used for the curvature was swept against an
+independent check, the real median split of the lap into its four sectors:
+
+| Curvature smoothing | Grip needed | Mismatch with the real sector times (RMS) |
+|---|---|---|
+| 10 m | 2.11 g | 2.44 s |
+| 20 m | 1.80 g | 2.01 s |
+| 30 m | 1.61 g | 1.63 s |
+| 40 m | 1.46 g | 1.36 s |
+
+Curvature is now taken from a line smoothed over 30 m, while positions on screen use the 10 m line. 40 m matched the
+splits slightly better again, but at that width the smoothing spans a whole short corner, so the gain could come from
+erasing real corners as much as from fixing drawn ones; 30 m is a judgement, not a measured optimum. With this setting
+the grip is 1.52 g. Two earlier attempts failed in instructive ways: a smoothing spline through the mapped points
+wiggled on the long straights and invented corners there, and drag was first tied to power, so that giving the bike
+more power also gave it more drag and its top speed fell.
+
+### 8.6 The time warp: matching every real crossing
+
+The profile gives a shape; the timing gives the truth at four points per lap. For each rider and each stretch between two
+consecutive crossings, at real times t_a and t_b and race distances s_a and s_b, the profile's time τ(s) is stretched
+linearly so that the rider crosses both lines at the real moments. The rider's distance at any time t in between is:
+
+```
+τ_target = τ(s_a) + (t − t_a) / (t_b − t_a) × ( τ(s_b) − τ(s_a) )
+s(t)     = τ⁻¹( τ_target )
+```
+
+This is the same as multiplying the profile's speed in that stretch by one factor, k = (τ(s_b) − τ(s_a)) / (t_b − t_a).
+If a rider's sector took 5% longer than the profile, the whole sector is played 5% slower: the rider still brakes and
+accelerates in the same places. Lap 1 uses a separate standing-start profile from zero speed at each rider's grid slot (rows of three,
+9 m apart, from the starting grid sheet). A rider who retires continues for a few seconds after their last crossing and then
+leaves the track, since the timing does not say where the rider stopped; finishers roll on through a slow lap. The output is each
+rider's race distance four times a second (688 KB for the race), which the browser turns into map positions.
+
+### 8.7 Checks
+
+- Every rider is within 1.8 m of the right place at each of the 1,918 real timing-line crossings in the race, and no
+  rider's trace ever moves backwards.
+- The running order at the end of every lap matches MotoGP's official lap chart on all 24 laps that could be read from it
+  (three rows of the chart are laid out differently and did not parse).
+- Starts look right: 0 to 100 km/h in about three seconds from each grid slot.
+
+### 8.8 Limits
+
+- **Sector 2 is faster in reality than the shape suggests** (18.8 s against 22.0 s from the profile, scaled to the same
+  lap). Its bends are probably faster sweepers than the mapped points imply. The time warp makes the sector time right,
+  but the distribution of speed inside that sector is the least reliable part of the replay. The other three sectors
+  are within 0.7 to 1.4 s.
+- **The speed trap reads 303 km/h against 311 measured.** With these limits the simulated bike is held back by wheelies
+  and drag, not by its engine (power reached its cap), so the straight is reached too slowly.
+- **Not in the data, so not in the replay:** who passed whom between two timing lines, where a crashed rider stopped, and
+  each rider's own way of riding a corner (every rider follows the same shape, scaled).
+- **One race in this part.** Sections 8.9-8.11 extend the method to the other 38 races; the limits above apply to all
+  of them to some degree.
+
+The replay is shown on the MotoGP race timing page as a "reconstructed replay (beta)", with a note saying how it was
+built and what is approximate.
+
+### 8.9 Every race of 2025 and 2026
+
+The same method was then run on every MotoGP race held in 2025 and 2026: 39 races at 23 circuits, 832 rider starts and
+71,802 timing-line crossings. Indonesia was the easy case. Its track is mapped in OpenStreetMap as one clean loop, and its
+documents happened to avoid every irregularity listed in Section 8.10. Doing all of them needed four scripts:
+
+- `fetch_race_documents.py` downloads each race's Analysis, Grid, Lap Chart and Classification sheets (34 MB). For a
+  restarted race it takes the documents of the restart, which is the official result (Section 5.17).
+- `fetch_tracks.py` saves every OpenStreetMap raceway within 3 km of each circuit. The results service gives no
+  coordinates, so an approximate centre per circuit is listed in the script.
+- `track_loop.py` picks the racing loop out of that network (below), once per circuit, and caches it.
+- `simulate_replay.py --all 2025 2026` builds every replay, about five minutes once the loops are cached.
+
+**Finding the racing loop.** Most circuits are not mapped as one loop. The racing line is split into many pieces, and
+pit lanes, kart tracks, shortcuts and other layouts share its points. Silverstone has 95 mapped pieces and Le Mans 82,
+including the 24-hour circuit that shares part of the motorcycle track. The timing sheet's own track map shows which
+layout MotoGP used, so it serves as the guide:
+
+1. The PDF outline is laid over all mapped raceway points by iterative closest points: repeatedly match each outline
+   point to its nearest mapped point and refit the rotation, scale and shift. The search starts from every 5 degrees of
+   rotation and every 100 m across the area, and the fit with the smallest median distance wins. The scale is held to
+   0.95-1.25 of the official lap length, because the PDF's coarse polygon cuts corners.
+2. The fitted outline is walked every 25 m. Each step is routed through the network along the cheapest path, where an
+   edge costs its length multiplied by `1 + (d/15 m)²`, with d its distance from the outline. The route therefore keeps
+   to the layout the map shows even where a shorter variant exists. Mapped pieces are split every 8 m first, so that
+   points snap precisely; gaps under 5 m between pieces are bridged, and dead ends are joined to a piece within 15 m.
+   Kart tracks are excluded, and the route stays on the connected piece of network that most of the outline lands on.
+3. The result is checked against the official lap length.
+
+All 23 loops come out within 1.9% of the official length (median 0.3%), with the outline fitted to within 2.6-8.3 m
+(median distance). A loop is built from the first race processed at a circuit and reused for the other season.
+
+**Placing the timing lines when a map falls short.** A line missing from a race's map is borrowed from the other
+race at the same circuit. A line that could only be placed roughly, with no leader line to follow, is replaced the same
+way. Two races needed more. Mugello 2025's map put i3 67 m after the finish line, a misread leader. Silverstone 2026's
+map has no labels at all. In both, the lines borrowed from the other season left the sectors up to 7.3 s out of line
+with the race's own times, so they may have moved. For these two races the lines are placed where the speed profile
+says the race's median sector times end, which matches the times by construction.
+
+### 8.10 What broke at scale
+
+Each problem below was found by a check failing on some race, not by inspection:
+
+- **Laps silently dropped.** A track-limits star is sometimes printed attached to the time (`21.293*`) rather than
+  separated from it. The parser rejected those laps, and five races came out three to six minutes short. Found because
+  the winner's laps no longer added up to the official race time.
+- **The pit stop that belongs to no sector.** On the lap out of the pits after a bike swap, the lap time includes the
+  stop, but the four sector times do not. This is 24 of about 17,900 laps, nearly all in the wet, flag-to-flag Le Mans
+  race of 2025. Building crossings from sector sums made Márquez 29 s early after his stop, and the order at the line
+  disagreed with the official lap chart on 22 of 23 laps. The lap time is now the authority, and the rider waits out the
+  stop at the start of the lap, in the pit lane beside the start/finish straight. Laps ending in the pit lane, which skip
+  the later timing lines, are pinned by their lap time the same way.
+- **Maps drawn differently each race.** Labels can be lower or upper case ("fl", "FL") and can run together in the
+  extracted text: "fls" is "fl" then "s", and "i2s" is "i2" then "s". Leader lines can be straight lines, small open
+  curves, or (in the 2026 sheets) very thin filled rectangles, read as the line down their middle. Some outlines repeat a
+  point, and the resulting zero-length segment turned distances into NaN, which silently picked wrong points.
+- **Loops that collapsed or took shortcuts.** The first loop builder failed at about half the circuits, for these
+  reasons:
+  - Routing through a straight mapped as one 500 m piece doubled back.
+  - The outline fit could shrink onto a kart track: Misano fitted at 658 m for a 4,226 m lap.
+  - A handful of starting positions was not enough where many layouts overlap (Silverstone, Aragón, Valencia).
+  - A filter on the word "pit" also removed Silverstone's "National Pit Straight", which is part of the racing lap.
+
+  Each fix in Section 8.9 answers one of these.
+
+### 8.11 Results across all races
+
+On all 39 races:
+
+- The winner's laps add up to the official race time to the millisecond.
+- Every rider is within 4.3 m of the right place at each real crossing (median of the race maxima: 2.6 m), and no
+  trace ever moves backwards.
+- The order at the end of each lap matches MotoGP's official lap chart on 831 of 832 laps. The exception is a dead heat:
+  two riders crossed at the same recorded time, to the millisecond, at Phillip Island 2025 (lap 15).
+- Calibrated grip is 1.2-1.5 g in dry races and 0.83 g in the wet Le Mans race of 2025.
+
+The order check compares the riders that appear in both lists. Riders who rejoin after a long stop are left out of some
+rows of the official chart.
+
+What stays uncertain is where exactly each timing line is. At circuits raced in both seasons, the two seasons' maps place
+the same line up to 162 m apart (median 80 m over 13 circuits). That is the limit of a track map only 1.5-3 cm across on the page.
+The crossing times are exact; only the point on the track where they happen is uncertain by a few tens of metres.
+Eleven riders in six races retired before the first timing line, so the timing does not contain them and they do not
+appear. Around pit stops, the pit lane's timing line is not exactly the track's, so the order there can be off by a
+fraction of a second.
+
+| Race | Circuit | Laps | Riders | Lap-chart order | Max crossing error | Grip | Timing lines |
+|---|---|---|---|---|---|---|---|
+| 2025 R1 | Buriram | 26 | 22 | 23/23 | 2.6 m | 1.37 g | own map |
+| 2025 R2 | Termas de Río Hondo | 25 | 19 | 22/22 | 1.7 m | 1.33 g | own map |
+| 2025 R3 | COTA | 19 | 22 | 16/16 | 3.7 m | 1.36 g | own map |
+| 2025 R4 | Lusail | 22 | 22 | 19/19 | 2.1 m | 1.43 g | own map |
+| 2025 R5 | Jerez | 25 | 23 | 22/22 | 2.8 m | 1.41 g | own map |
+| 2025 R6 | Le Mans | 26 | 21 | 23/23 | 3.3 m | 0.83 g | own map |
+| 2025 R7 | Silverstone Circuit | 19 | 22 | 16/16 | 1.8 m | 1.35 g | own map |
+| 2025 R8 | MotorLand Aragón | 23 | 21 | 20/20 | 2.3 m | 1.31 g | own map |
+| 2025 R9 | Mugello | 23 | 22 | 20/20 | 3.0 m | 1.38 g | from sector times (map misread) |
+| 2025 R10 | TT Circuit Assen | 26 | 21 | 23/23 | 3.2 m | 1.47 g | own map |
+| 2025 R11 | Sachsenring | 30 | 18 | 27/27 | 2.0 m | 1.38 g | own map |
+| 2025 R12 | Brno | 21 | 21 | 18/18 | 2.1 m | 1.40 g | own map |
+| 2025 R13 | Red Bull Ring | 28 | 20 | 25/25 | 2.8 m | 1.24 g | own map |
+| 2025 R14 | Balaton Park Circuit | 26 | 21 | 23/23 | 3.2 m | 1.30 g | own map |
+| 2025 R15 | Barcelona-Catalunya | 24 | 24 | 21/21 | 4.2 m | 1.32 g | own map |
+| 2025 R16 | Misano | 27 | 22 | 24/24 | 2.4 m | 1.47 g | own map |
+| 2025 R17 | Motegi | 24 | 21 | 21/21 | 2.7 m | 1.37 g | own map |
+| 2025 R18 | Mandalika | 27 | 19 | 24/24 | 2.5 m | 1.50 g | own map |
+| 2025 R19 | Phillip Island | 27 | 22 | 23/24 | 2.8 m | 1.36 g | own map |
+| 2025 R20 | Sepang | 20 | 23 | 17/17 | 2.6 m | 1.34 g | own map |
+| 2025 R21 | Portimão | 25 | 21 | 22/22 | 2.8 m | 1.45 g | own map |
+| 2025 R22 | Circuit Ricardo Tormo | 27 | 24 | 24/24 | 2.7 m | 1.41 g | own map |
+| 2026 R1 | Buriram | 26 | 22 | 23/23 | 1.5 m | 1.37 g | own map |
+| 2026 R2 | Goiânia | 23 | 22 | 20/20 | 3.2 m | 1.35 g | own map |
+| 2026 R3 | COTA | 20 | 21 | 17/17 | 1.8 m | 1.38 g | own map |
+| 2026 R4 | Jerez | 25 | 23 | 22/22 | 2.9 m | 1.41 g | own map |
+| 2026 R5 | Le Mans | 27 | 21 | 24/24 | 2.0 m | 1.32 g | own map |
+| 2026 R6 | Barcelona-Catalunya | 12 | 19 | 10/10 | 2.4 m | 1.34 g | own map |
+| 2026 R7 | Mugello | 23 | 22 | 20/20 | 3.1 m | 1.39 g | own map |
+| 2026 R8 | Balaton Park Circuit | 26 | 18 | 23/23 | 2.1 m | 1.26 g | own map |
+| 2026 R9 | Brno | 21 | 20 | 18/18 | 2.5 m | 1.41 g | own map |
+| 2026 R10 | TT Circuit Assen | 26 | 22 | 23/23 | 4.3 m | 1.45 g | own map |
+| 2026 R11 | Sachsenring | 30 | 20 | 27/27 | 2.0 m | 1.37 g | own map |
+| 2026 R12 | Silverstone Circuit | 20 | 23 | 17/17 | 1.7 m | 1.39 g | from sector times (map has no labels) |
+| 2026 R13 | MotorLand Aragón | 23 | 22 | 20/20 | 2.2 m | 1.30 g | own map |
+| 2026 R14 | Misano | 27 | 21 | 24/24 | 2.4 m | 1.48 g | own map |
+| 2026 R15 | Red Bull Ring | 28 | 22 | 25/25 | 2.4 m | 1.23 g | own map |
+| 2026 R16 | Motegi | 24 | 22 | 21/21 | 2.8 m | 1.44 g | own map |
+| 2026 R17 | Mandalika | 27 | 21 | 24/24 | 1.7 m | 1.52 g | own map |
+
+"Own map" means all four lines come from that race's sheet. Each race's replay is about 0.7 MB (27 MB for all 39). It is
+shown on the MotoGP race timing page for whichever race is selected.
+
+## 9. Current status
 
 | Component | Status |
 |---|---|
-| Replay engine | Working, tested against live Monaco 2024 data, embedded in the dashboard. Any 2024-2026 race can be selected; loading other races by date has not yet been tested live, because OpenF1 was locked at the time |
+| Replay engine | Working, tested against live Monaco 2024 data, embedded in the dashboard. Any 2024-2026 race can be selected; the lookup by date was tested live for round 16 of 2026, and a full load of that race is still to be confirmed (OpenF1 was very slow at the time, Section 3.5) |
 | Telemetry page | Real results, fastest lap, speed trap and winner's pace for all 64 races, from static files built offline |
 | Lap-time dataset | Built and validated: 2024-2026, 64 races, 71,674 rows, 57 columns in six origin-ordered groups; per-season files plus a combined training file; automatic checks, all passing; the combined file is verified to be an exact copy of the season files |
 | Data dictionary | Written, with a known-before-the-lap marking for every column |
-| Leakage strategy | Rules 2-4 of Section 4.5 are met by the first model; rule 1 (walk-forward per-race training) is not yet implemented |
+| Leakage strategy | Rules 2-4 of Section 4.5 are met by both models. Rule 1 is partly met: the second model trains on earlier 2026 races, but with a filter bug, and not yet one model per race |
 | Feature engineering | First pass: 15 inputs, using 23 of the 57 columns (Section 6.1) |
-| Model selection / training | First model trained and scored on 3 unseen 2026 races (Section 6.3); its drawbacks and the improvement plan are in Sections 6.4-6.5 |
-| Live prediction integration | Stored predictions are shown on the replay's driver cards for Silverstone 2026; not yet watched end to end, because OpenF1 was locked at the time |
+| Model selection / training | First model scored on 3 unseen 2026 races (Section 6.3), with drawbacks and an improvement plan (Sections 6.4-6.5). Second model, trained up to race 15, scored on Silverstone and round 16 (Section 6.6): small real gains on normal laps |
+| Live prediction integration | Offline replay packs for all 24 races of 2025 and 15 of the 16 analysed 2026 races (Monaco 2026's position data from F1 is incomplete), so they play with no OpenF1 calls. Stored lap-time predictions for all of them; outside Silverstone and round 16, each race's model is trained walk-forward on earlier races only |
+| Race-level dataset | Built and checked: 1,310 rows, 64 races, all inputs known before the start, history from earlier races only (Section 7.1) |
+| Race-result model | Logistic regression, Random Forest and XGBoost compared walk-forward on 56 races: none beats the grid at picking the podium; the 20-input Random Forest gives the best probabilities and is shown in the replay for every race of 2025 and rounds 1-16 of 2026 (Sections 7.4-7.7) |
+| Third lap-time version and pit-stop model | Built by the collaborator: training filter fixed, traffic inputs, leak tests, a calibrated pit-stop model (AUC 0.783 on round 16) and a notebook dashboard (Section 6.7). Not yet re-scored on the shared lap set or shown in the replay |
+| Results site | Real standings, calendars, race and sprint results and line-ups for F1 (2024-2026) and MotoGP (2025-2026); standings, race results and race weather for Formula E (2024-25, 2025-26) and GT3 / GT World Challenge Europe (2025-2026), on shared pages per sport (Sections 3.7, 3.8) |
+| Results checks | Points totals against the official standings for every series; all 167 race winners against Wikipedia (Section 3.9) |
+| MotoGP replay | Reconstructed from official sector times for all 39 races of 2025-2026 at 23 circuits: winners' times exact, every rider within 4.3 m of each real crossing, lap order matching the official lap chart on 831 of 832 laps; shown as a beta on the MotoGP timing page (Section 8) |
+| Generated data | About 470 MB of site data: F1 replay packs for 39 races (438 MB), MotoGP replays for 39 races (27 MB), and about 1 MB for Formula E and GT3, kept out of version control and rebuilt by the scripts |
 
-## 8. Future work
+## 10. Future work
 
 - Carry out the model commitments of Section 6.5: one shared test, every completed race scored,
   walk-forward training, explicit handling of neutralised laps, and the unused columns tested one
@@ -666,8 +1354,12 @@ the commitments:
 - Consider using the GPS position data FastF1 holds for nearly every race to measure the gap to
   the car ahead in true metres and the circuit length directly, in place of the current estimates.
 - Finish the open data item: the team-name mapping across seasons.
-- Store predictions for every scored race, not only Silverstone 2026, so the replay can show them
-  for any race.
+- Score the third lap-time version (Section 6.7) on the same laps as the earlier versions, and on all
+  completed 2026 races.
+- Store the pit-stop model's chances per lap and show them on the replay's driver cards, like the
+  lap-time predictions.
+- Decide where the offline replay packs (about 12 MB per race, 440 MB so far) live: rebuilt from the FastF1
+  cache on setup, or stored in a database. 2024 is not packed yet, for disk space.
 - Add a small server-side proxy that holds an OpenF1 key, so replays also load during live sessions.
 - Enforce the before-the-lap rule: replace same-lap sectors, speed traps and end-of-lap
   position with their previous-lap (lagged) versions, and decide whether the model may be
@@ -680,8 +1372,23 @@ the commitments:
 - Add aggregated telemetry features once the walk-forward model is working, to measure
   whether they actually improve it rather than assuming they will.
 - Revisit older seasons specifically to cover wet-weather laps.
+- Results site: decide how the generated data reaches a deployed site (run the scripts on deploy, or
+  commit selected small files), check the MotoGP service's terms before publishing, and add GT3 or
+  Formula E, with a replay rebuilt from lap and sector timing where no position data exists.
+- MotoGP replay (Section 8): narrow the timing-line uncertainty (up to 162 m between the two seasons' maps), for
+  example by choosing the placement that best fits each race's sector times within the map's tolerance; replace
+  the mapped track with a more accurate line where possible (F1's own position data for circuits both series use);
+  check the speed shape against published onboard speeds; let each rider's own sector times shape their curve
+  instead of one shared shape; add the sprints; and run the scripts after each new race weekend.
+- Formula E and GT3 (Section 3.8): find Formula E's race start times so its weather covers the race, not race day;
+  add GT World Challenge's separate Endurance Cup and Sprint Cup standings; and, for a
+  GT3 replay, use IMSA's GTD classes, whose lap and sector times are published as open files.
+- Run the Wikipedia cross-check (Section 3.9) after every data refresh, and extend it to pole positions and podiums.
+- Race-result model: build inputs the grid does not already contain (race pace on heavy fuel from
+  practice long runs done properly, likely tyre strategy, reliability over a longer history); try
+  scoring drivers against each other within a race; tune the models on earlier races only.
 
-## 9. Conclusion
+## 11. Conclusion
 
 The more interesting half of this project so far has not been the parts that
 worked on the first try — it's been the handful of places where the data looked
@@ -691,7 +1398,18 @@ have made a prediction model look perfect by letting it see results it was never
 supposed to know about. The first model added one more example: an R² of 0.90 that sounded
 excellent, until a three-lap average turned out to score 0.81 to 0.83 on its own. Measured against
 that, the model is 4 to 12% better in a normal race. That is a real but modest result, and
-Section 6 says where the rest has to come from. Documenting those as they were found, rather than quietly
+Section 6 says where the rest has to come from. The podium model repeated the lesson in a sharper
+form. Three different kinds of model, tested on 56 races, all ended up level with simply reading the
+starting grid. Without that baseline, a 68% podium hit rate would have looked like a success. The
+results site added the same lesson for data: the wrong winner of a restarted race looked perfectly
+normal on the page, and only adding every rider's points up against the official table exposed it.
+The MotoGP replays showed the other side of the same habit: where data is missing, a simple physics model can fill
+the gap, for one race or for 39, as long as it is pinned to everything that is known (every real crossing time) and its weak spots (one sector's
+speed shape, the top speed) are measured and stated rather than smoothed over.
+Checking every race winner against an independent source added the last version of the same lesson: the first
+comparison reported mismatches that were all mistakes in reading the other source, and only after those were fixed
+did 167 of 167 agree.
+Documenting those as they were found, rather than quietly
 fixing them and moving on, is what [`ml/RESEARCH_LOG.md`](ml/RESEARCH_LOG.md) is
 for, and this paper is the summary of where that log has led so far.
 
@@ -699,4 +1417,16 @@ for, and this paper is the summary of where that log has led so far.
 
 - OpenF1 API documentation — <https://openf1.org>
 - FastF1 documentation — <https://docs.fastf1.dev>
+- MotoGP results service (undocumented; used offline) — <https://api.motogp.pulselive.com/motogp/v1/results/seasons>
+- MotoGP timing documents (Analysis, Grid, Lap Chart sheets per session) — <https://resources.motogp.com/files/results/>
+- OpenStreetMap contributors, raceway geometry via the Overpass API — <https://www.openstreetmap.org/copyright>
+- Siegler, B., Deakin, A. and Crolla, D. (2000). *Lap Time Simulation: Comparison of Steady State, Quasi-Static and
+  Transient Racing Car Cycle Simulations.* SAE Technical Paper 2000-01-3563.
+- Milliken, W. F. and Milliken, D. L. (1995). *Race Car Vehicle Dynamics.* SAE International.
+- Formula E official results and standings — <https://www.fiaformulae.com/en/results-and-standings>
+- GT World Challenge Europe official results, standings and event timetables — <https://www.gt-world-challenge-europe.com/results>
+- Open-Meteo historical weather API — <https://open-meteo.com/en/docs/historical-weather-api>
+- Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society*,
+  146(730), 1999-2049.
+- Wikipedia season articles (F1, MotoGP, Formula E, GT World Challenge Europe), via the MediaWiki API — <https://en.wikipedia.org/w/api.php>
 - [`ml/RESEARCH_LOG.md`](ml/RESEARCH_LOG.md) — dated log of every issue and decision referenced above, in full detail
