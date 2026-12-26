@@ -4,6 +4,9 @@
  * Loading is behind an explicit button rather than firing on mount: a full race
  * is ~28 requests against a public API capped at 30 per minute, so it is not
  * something to start just because someone scrolled past.
+ *
+ * The race comes from the page's season/race selector. Picking a race only
+ * resets the panel; the OpenF1 session key is looked up when the load starts.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +14,9 @@ import { CircuitCanvas } from './CircuitCanvas';
 import { DriverHudCard } from './DriverHudCard';
 import { PlaybackControls } from './PlaybackControls';
 import { ReplayLeaderboard } from './ReplayLeaderboard';
-import { DEFAULT_SESSION_KEY, loadDriverCarData, loadReplaySession } from '../../replay/loadSession';
+import { loadDriverCarData, loadReplaySession } from '../../replay/loadSession';
+import type { LoadCallbacks } from '../../replay/loadSession';
+import { loadPackCarData, loadReplayPack } from '../../replay/replayPack';
 import type { LoadProgress } from '../../replay/loadSession';
 import { RaceStateSampler, gapAhead, gapBehind, pickTrackLap } from '../../replay/raceState';
 import type { RaceState } from '../../replay/raceState';
@@ -19,18 +24,28 @@ import { buildTrack, deriveDrsZones } from '../../replay/trackGeometry';
 import type { DrsZone, TrackGeometry } from '../../replay/trackGeometry';
 import { formatRaceTime, useRaceReplay } from '../../replay/useRaceReplay';
 import type { ReplaySession } from '../../replay/types';
+import { raceId, resolveSessionKey } from '../../replay/raceCatalog';
+import type { CatalogRace } from '../../replay/raceCatalog';
+import { loadPredictions } from '../../replay/predictions';
+import { loadFinishPrediction, loadPodiumPrediction } from '../../replay/podiumPrediction';
+import type { FinishPrediction } from '../../replay/podiumPrediction';
+import { PreRacePredictions } from './PreRacePredictions';
+import type { PodiumPrediction } from '../../replay/podiumPrediction';
+import type { RacePredictions } from '../../replay/predictions';
 
 const MAX_PINNED = 3;
 /** How often the running order is recomputed for the React tree. */
 const STATE_TICK_MS = 200;
 
 interface RaceReplayPanelProps {
-  sessionKey?: number;
+  race: CatalogRace;
 }
 
-export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
-  sessionKey = DEFAULT_SESSION_KEY,
-}) => {
+export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({ race }) => {
+  const [predictions, setPredictions] = useState<RacePredictions | null>(null);
+  const [predictionError, setPredictionError] = useState<string | null>(null);
+  const [podium, setPodium] = useState<PodiumPrediction | null>(null);
+  const [finish, setFinish] = useState<FinishPrediction | null>(null);
   const replayRef = useRef<ReplaySession | null>(null);
   const samplerRef = useRef<RaceStateSampler | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -59,11 +74,10 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
 
   /* ---------------- loading ---------------- */
 
-  const startLoad = useCallback(() => {
-    if (abortRef.current) abortRef.current.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-
+  /** Drops the loaded race and everything derived from it. */
+  const resetReplay = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
     carDataAbortRef.current.abort();
     carDataAbortRef.current = new AbortController();
     requestedCarData.current.clear();
@@ -76,22 +90,66 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
     setRaceState(null);
     replayRef.current = null;
     samplerRef.current = null;
+  }, []);
 
-    loadReplaySession(
-      sessionKey,
-      {
-        onProgress: (p) => {
-          if (!ctrl.signal.aborted) setProgress(p);
-        },
-        onDriverPath: (_num, session) => {
-          if (ctrl.signal.aborted) return;
-          replayRef.current = session;
-          if (!samplerRef.current) samplerRef.current = new RaceStateSampler(session);
-          setDataVersion((v) => v + 1);
-        },
+  const startLoad = useCallback(() => {
+    resetReplay();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    // Predictions are a static file shipped with the app, so they load even
+    // when OpenF1 is unreachable; a failure there only hides the model strip.
+    setPredictions(null);
+    setPredictionError(null);
+    setPodium(null);
+    setFinish(null);
+    loadFinishPrediction(race, ctrl.signal)
+      .then((f) => {
+        if (!ctrl.signal.aborted) setFinish(f);
+      })
+      .catch(() => {
+        // A missing file only hides the section; the replay itself is unaffected.
+      });
+    loadPodiumPrediction(race, ctrl.signal)
+      .then((p) => {
+        if (!ctrl.signal.aborted) setPodium(p);
+      })
+      .catch(() => {
+        // A missing podium file only hides the box; the replay itself is unaffected.
+      });
+    loadPredictions(race, ctrl.signal)
+      .then((p) => {
+        if (!ctrl.signal.aborted) setPredictions(p);
+      })
+      .catch((err: Error) => {
+        if (!ctrl.signal.aborted) setPredictionError(err.message);
+      });
+
+    const callbacks: LoadCallbacks = {
+      onProgress: (p) => {
+        if (!ctrl.signal.aborted) setProgress(p);
       },
-      ctrl.signal
-    )
+      onDriverPath: (_num, session) => {
+        if (ctrl.signal.aborted) return;
+        replayRef.current = session;
+        if (!samplerRef.current) samplerRef.current = new RaceStateSampler(session);
+        setDataVersion((v) => v + 1);
+      },
+    };
+
+    // A race with an offline pack loads from the app's own static files and
+    // never touches OpenF1; every other race goes to the API.
+    let loading: Promise<ReplaySession>;
+    if (race.replayPack) {
+      loading = loadReplayPack(race, callbacks, ctrl.signal);
+    } else {
+      setProgress({ phase: 'metadata', loaded: 0, total: 1, message: 'Finding the race on OpenF1…' });
+      loading = resolveSessionKey(race, ctrl.signal).then((sessionKey) =>
+        loadReplaySession(sessionKey, callbacks, ctrl.signal)
+      );
+    }
+
+    loading
       .then((session) => {
         if (ctrl.signal.aborted) return;
         replayRef.current = session;
@@ -106,7 +164,21 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
         setError(err.message);
         setProgress({ phase: 'error', loaded: 0, total: 0, message: err.message });
       });
-  }, [sessionKey]);
+  }, [race, resetReplay]);
+
+  // A different race on the page drops whatever was loaded for the last one.
+  const currentRaceId = raceId(race);
+  const shownRaceRef = useRef(currentRaceId);
+  useEffect(() => {
+    if (shownRaceRef.current === currentRaceId) return;
+    shownRaceRef.current = currentRaceId;
+    resetReplay();
+    setPredictions(null);
+    setPredictionError(null);
+    setPodium(null);
+    setFinish(null);
+    setProgress({ phase: 'idle', loaded: 0, total: 0, message: '' });
+  }, [currentRaceId, resetReplay]);
 
   useEffect(() => {
     const carDataCtrl = carDataAbortRef.current;
@@ -148,7 +220,9 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
         if (requestedCarData.current.has(driverNumber)) continue;
         requestedCarData.current.add(driverNumber);
         try {
-          const packed = await loadDriverCarData(current, driverNumber, signal);
+          const packed = race.replayPack
+            ? await loadPackCarData(race, current, driverNumber, signal)
+            : await loadDriverCarData(current, driverNumber, signal);
           if (packed && !signal.aborted) setDataVersion((v) => v + 1);
         } catch {
           // A missing telemetry stream degrades one card; it should not take
@@ -157,7 +231,7 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
         }
       }
     })();
-  }, [pinned, ready]);
+  }, [pinned, ready, race]);
 
   /* ---------------- DRS zones ---------------- */
 
@@ -176,13 +250,29 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
 
   useEffect(() => {
     if (!started) return;
-    return clock.subscribe((timeMs) => {
-      const now = performance.now();
-      if (now - lastStateTickRef.current < STATE_TICK_MS) return;
-      lastStateTickRef.current = now;
+    let trailing: ReturnType<typeof setTimeout> | null = null;
+    const update = (timeMs: number) => {
+      lastStateTickRef.current = performance.now();
       const sampler = samplerRef.current;
       if (sampler) setRaceState(sampler.sample(timeMs, track));
+    };
+    const unsubscribe = clock.subscribe((timeMs) => {
+      if (trailing) clearTimeout(trailing);
+      trailing = null;
+      const wait = STATE_TICK_MS - (performance.now() - lastStateTickRef.current);
+      if (wait <= 0) {
+        update(timeMs);
+      } else {
+        // A throttled tick is not dropped: when the clock stops (paused and
+        // then seeked), this last one would otherwise never be shown, and the
+        // leaderboard would sit on an old lap.
+        trailing = setTimeout(() => update(clock.timeRef.current), wait);
+      }
     });
+    return () => {
+      if (trailing) clearTimeout(trailing);
+      unsubscribe();
+    };
   }, [clock, started, track, dataVersion]);
 
   /* ---------------- interaction ---------------- */
@@ -253,10 +343,12 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
           ahead: raceState ? gapAhead(raceState, track, n, acronymOf) : null,
           behind: raceState ? gapBehind(raceState, track, n, acronymOf) : null,
           hasTelemetry: replay.carData.has(n),
+          // undefined hides the strip for races without stored predictions.
+          predictions: predictions ? predictions.byDriver.get(meta.acronym) ?? null : undefined,
         };
       })
       .filter((c): c is NonNullable<typeof c> => c !== null);
-  }, [pinned, replay, raceState, track, acronymOf, dataVersion]);
+  }, [pinned, replay, raceState, track, acronymOf, dataVersion, predictions]);
 
   const weather = raceState?.weather ?? null;
   const loadPercent =
@@ -272,18 +364,17 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
               Race Replay Simulation
             </h3>
             <p className="font-f1-sans text-xs text-[#888899] mt-0.5">
-              Reconstructed from OpenF1 position and car telemetry.
-              {replay && (
-                <>
-                  {' '}
-                  {replay.session.circuit_short_name} · {replay.session.year}
-                </>
+              Reconstructed from {race.replayPack ? 'F1 timing data (offline pack)' : 'OpenF1'} position and
+              car telemetry. {race.year} {race.name} ·{' '}
+              {race.circuit}
+              {race.predictions && (
+                <span className="text-[#E8C547]"> · with lap-time model predictions</span>
               )}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {started && (
             <button
               onClick={() => setShowDrs((v) => !v)}
@@ -312,13 +403,19 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
         className="border border-[#22222A] rounded bg-[#0A0A0C] overflow-hidden focus:outline-none focus:ring-1 focus:ring-[#E10600]/50"
       >
         {!started ? (
-          <EmptyState onLoad={startLoad} />
+          <EmptyState race={race} onLoad={startLoad} />
         ) : error ? (
           <div className="p-8 text-center">
             <p className="font-f1-sans text-sm text-[#E10600] font-bold mb-1">
               Could not load the replay
             </p>
             <p className="font-mono-f1 text-xs text-[#7A7A88]">{error}</p>
+            {predictions && (
+              <p className="font-mono-f1 text-[11px] text-[#6A6A78] mt-2">
+                The stored model predictions for this race loaded fine; they appear on the driver
+                cards once the replay itself can load.
+              </p>
+            )}
           </div>
         ) : (
           <>
@@ -333,7 +430,7 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
                   <div>Air: {fmtTemp(weather?.airTemp)}</div>
                   <div>Humidity: {weather?.humidity != null ? `${weather.humidity}%` : '—'}</div>
                   <div>
-                    Wind: {weather?.windSpeed != null ? `${weather.windSpeed.toFixed(1)} km/h` : '—'}
+                    Wind: {weather?.windSpeed != null ? `${weather.windSpeed.toFixed(1)} m/s` : '—'}
                   </div>
                   <div>Rain: {weather?.rainfall ? 'WET' : 'DRY'}</div>
                 </div>
@@ -348,9 +445,13 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
                       ahead={card.ahead}
                       behind={card.behind}
                       hasTelemetry={card.hasTelemetry}
+                      predictions={card.predictions}
                       onUnpin={togglePin}
                     />
                   ))}
+                  {predictionError && (
+                    <p className="font-mono-f1 text-[10px] text-[#E8C547]">{predictionError}</p>
+                  )}
                   {pinnedCards.length === 0 && ready && (
                     <p className="font-mono-f1 text-[11px] text-[#6A6A78]">
                       Click a car or a leaderboard row to pin it here.
@@ -370,6 +471,31 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
                     <span className="text-[#7A7A88]">({clock.speed.toFixed(1)}x)</span>
                   </div>
                 </div>
+
+                {/* Bottom-right, so it never covers the lap / race-time readout; shown once the replay
+                    has loaded, because the loading bar uses the bottom edge until then. */}
+                {ready && podium && podium.drivers.length >= 3 && (
+                  <div
+                    className="absolute bottom-3 right-3 z-10 bg-[#0D0D12]/85 border border-[#2A2A36] rounded-[3px] px-2.5 py-2 font-mono-f1 text-[11px] text-[#D6D6E0] pointer-events-auto"
+                    title={`${podium.model}, trained on ${podium.trainedOn}. Percentages are each driver's chance of finishing on the podium.`}
+                  >
+                    <div className="font-f1-sans text-[10px] font-black uppercase tracking-[0.16em] text-[#E8C547] mb-1">
+                      Predicted winners
+                    </div>
+                    {podium.drivers.slice(0, 3).map((d, i) => {
+                      const meta = replay ? [...replay.drivers.values()].find((m) => m.acronym === d.code) : undefined;
+                      return (
+                        <div key={d.code} className="flex items-center gap-2 leading-[1.6]">
+                          <span className="text-[#7A7A88] w-3">{i + 1}</span>
+                          <span className="w-1 h-3 rounded-[1px]" style={{ backgroundColor: meta?.color ?? '#888899' }} />
+                          <span className="font-bold w-9">{d.code}</span>
+                          <span className="text-[#9A9AA8] ml-auto">{Math.round(d.podiumChance * 100)}%</span>
+                        </div>
+                      );
+                    })}
+                    <div className="text-[9px] text-[#6A6A78] mt-1">podium chance · before the start</div>
+                  </div>
+                )}
 
                 <CircuitCanvas
                   replay={replay!}
@@ -415,6 +541,9 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({
                 <span className="hidden sm:inline"> · click a car to pin it</span>
               </p>
             </div>
+
+            {/* Only once the replay is loaded, like the predicted-winners box */}
+            {ready && finish && replay && <PreRacePredictions prediction={finish} drivers={replay.drivers} />}
           </>
         )}
       </div>
@@ -426,19 +555,26 @@ function fmtTemp(v: number | null | undefined): string {
   return v == null ? '—' : `${v.toFixed(1)}°C`;
 }
 
-const EmptyState: React.FC<{ onLoad: () => void }> = ({ onLoad }) => (
+const EmptyState: React.FC<{ race: CatalogRace; onLoad: () => void }> = ({ race, onLoad }) => (
   <div className="p-10 text-center flex flex-col items-center gap-3">
     <h4 className="font-f1-title text-2xl font-black uppercase tracking-tight">
-      Replay the Grand Prix
+      Replay the {race.year} {race.name}
     </h4>
     <p className="font-f1-sans text-sm text-[#888899] max-w-md">
       Streams the real position and telemetry traces from the race and plays them back on the
       circuit map, with a live running order, tyre compounds and DRS zones.
     </p>
     <p className="font-mono-f1 text-[11px] text-[#5A5A68] max-w-md">
-      Around 28 requests against OpenF1's free tier, which is capped at 30 per minute — the first
-      cars appear within seconds, the full grid takes about a minute.
+      {race.replayPack
+        ? 'Loads from an offline pack built from F1 timing data, so it makes no OpenF1 requests and works even during a live session.'
+        : "Around 28 requests against OpenF1's free tier, which is capped at 30 per minute — the first cars appear within seconds, the full grid takes about a minute."}
     </p>
+    {race.predictions && (
+      <p className="font-mono-f1 text-[11px] text-[#E8C547] max-w-md">
+        This race has stored lap-time predictions: each pinned driver's card shows the model's
+        prediction for the lap in progress, and how close it was once the lap is done.
+      </p>
+    )}
     <button
       onClick={onLoad}
       className="mt-1 font-f1-sans text-xs uppercase tracking-[0.15em] font-black px-5 py-2.5 rounded bg-[#E10600] text-white hover:bg-[#FF1801] transition-colors"

@@ -6,12 +6,18 @@
  * React state would re-render three cards sixty times a second for values that
  * are pure output. The gap lines are different — they depend on the whole
  * running order, so they arrive as a prop from the panel's throttled sampler.
+ *
+ * The model strip under the telemetry reads stored predictions. It changes once
+ * a lap, so it is plain React state that the clock subscription only sets when
+ * the lap count actually moves.
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { RaceClock } from '../../replay/useRaceReplay';
 import type { RaceStateSampler, NeighbourGap } from '../../replay/raceState';
 import type { DriverMeta } from '../../replay/types';
+import { STATUS_LABEL, formatLapTime } from '../../replay/predictions';
+import type { LapPrediction } from '../../replay/predictions';
 
 interface DriverHudCardProps {
   meta: DriverMeta;
@@ -21,6 +27,12 @@ interface DriverHudCardProps {
   behind: NeighbourGap | null;
   /** False until this driver's car_data has been fetched. */
   hasTelemetry: boolean;
+  /**
+   * This driver's stored per-lap predictions. `undefined` when the race has no
+   * predictions at all (the strip is hidden); `null` when it has, but not for
+   * this driver.
+   */
+  predictions?: Map<number, LapPrediction> | null;
   onUnpin: (driverNumber: number) => void;
 }
 
@@ -40,8 +52,10 @@ export const DriverHudCard: React.FC<DriverHudCardProps> = ({
   ahead,
   behind,
   hasTelemetry,
+  predictions,
   onUnpin,
 }) => {
+  const [laps, setLaps] = useState({ current: 0, completed: 0 });
   const speedRef = useRef<HTMLSpanElement>(null);
   const gearRef = useRef<HTMLSpanElement>(null);
   const drsRef = useRef<HTMLSpanElement>(null);
@@ -50,6 +64,12 @@ export const DriverHudCard: React.FC<DriverHudCardProps> = ({
 
   useEffect(() => {
     return clock.subscribe((timeMs) => {
+      const current = sampler.lapFor(meta.driverNumber, timeMs);
+      const completed = sampler.lapsCompleted(meta.driverNumber, timeMs);
+      setLaps((prev) =>
+        prev.current === current && prev.completed === completed ? prev : { current, completed }
+      );
+
       const sample = sampler.telemetryFor(meta.driverNumber, timeMs);
 
       if (speedRef.current) {
@@ -117,9 +137,88 @@ export const DriverHudCard: React.FC<DriverHudCardProps> = ({
           <Bar label="BRK" barRef={brkRef} color="#C9C9D4" />
         </div>
       </div>
+
+      {predictions !== undefined && (
+        <ModelStrip predictions={predictions} current={laps.current} completed={laps.completed} />
+      )}
     </div>
   );
 };
+
+/**
+ * Predicted vs actual lap time. The lap in progress shows only its prediction;
+ * the actual time and the error appear once the lap is finished, so the replay
+ * never shows a lap time before the car has set it.
+ */
+const ModelStrip: React.FC<{
+  predictions: Map<number, LapPrediction> | null;
+  current: number;
+  completed: number;
+}> = ({ predictions, current, completed }) => {
+  const header = (
+    <div className="grid grid-cols-[30px_1fr_1fr_38px] gap-x-1 text-[8px] font-f1-sans font-bold tracking-[0.14em] text-[#6A6A78]">
+      <span>MODEL</span>
+      <span className="text-right">PRED</span>
+      <span className="text-right">ACTUAL</span>
+      <span className="text-right" title="actual minus predicted: positive = slower than predicted">
+        Δ
+      </span>
+    </div>
+  );
+
+  let body: React.ReactNode;
+  if (!predictions) {
+    body = <div className="text-[#6A6A78] italic">no predictions for this driver</div>;
+  } else if (current === 0) {
+    body = <div className="text-[#6A6A78] italic">waiting for lights out</div>;
+  } else {
+    const live = current > completed ? predictions.get(current) : undefined;
+    const last = completed > 0 ? predictions.get(completed) : undefined;
+    body = (
+      <>
+        {current > completed && <ModelRow lap={current} p={live} finished={false} />}
+        {completed > 0 && <ModelRow lap={completed} p={last} finished />}
+      </>
+    );
+  }
+
+  return (
+    <div className="border-t border-[#22222A] px-2 py-1.5 font-mono-f1 text-[10px] leading-[1.5] text-[#D6D6E0]">
+      {header}
+      {body}
+    </div>
+  );
+};
+
+const ModelRow: React.FC<{ lap: number; p: LapPrediction | undefined; finished: boolean }> = ({
+  lap,
+  p,
+  finished,
+}) => {
+  const predicted = p?.predicted ?? null;
+  const actual = finished ? p?.actual ?? null : null;
+  const delta = predicted != null && actual != null ? actual - predicted : null;
+  // The model only ever learned green-flag racing laps; on anything else its
+  // number is a guess at a lap that was never going to be normal.
+  const tag = finished && p?.status && p.status !== 'green' ? STATUS_LABEL[p.status] : '';
+
+  return (
+    <div className={`grid grid-cols-[30px_1fr_1fr_38px] gap-x-1 ${finished ? 'text-[#9A9AA8]' : ''}`}>
+      <span className="text-[#7A7A88]">L{lap}</span>
+      <span className="text-right">{predicted != null ? formatLapTime(predicted) : '—'}</span>
+      <span className="text-right">{finished ? (actual != null ? formatLapTime(actual) : '—') : '…'}</span>
+      <span className="text-right" style={{ color: tag ? '#7A7A88' : deltaColor(delta) }}>
+        {tag || (delta != null ? `${delta > 0 ? '+' : ''}${delta.toFixed(2)}` : '')}
+      </span>
+    </div>
+  );
+};
+
+function deltaColor(delta: number | null): string {
+  if (delta == null) return '#7A7A88';
+  const a = Math.abs(delta);
+  return a <= 0.5 ? '#00E701' : a <= 1 ? '#E8C547' : '#FF5A4F';
+}
 
 const Bar: React.FC<{
   label: string;

@@ -5,21 +5,29 @@ interface BottomNavBarProps {
   currentTab: NavigationTab;
   onTabChange: (tab: NavigationTab) => void;
   theme?: ThemeMode;
+  /** The tabs this series has. Defaults to all. */
+  tabs?: NavigationTab[];
+  /** Formula E and GT3: the 'live' tab is a results page, not telemetry. */
+  resultsOnly?: boolean;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentTab,
   onTabChange,
-  theme = 'dark'
-}) => {
+  theme = 'dark',
+  tabs: allowed,
+  resultsOnly = false
+}: BottomNavBarProps) => {
   const isDark = theme === 'dark';
 
   const tabs = [
     { id: 'standings' as NavigationTab, label: 'Standings', icon: 'leaderboard' },
-    { id: 'live' as NavigationTab, label: 'Telemetry', icon: 'sensors' },
+    resultsOnly
+      ? { id: 'live' as NavigationTab, label: 'Results', icon: 'emoji_events' }
+      : { id: 'live' as NavigationTab, label: 'Telemetry', icon: 'sensors' },
     { id: 'results' as NavigationTab, label: 'Calendar', icon: 'calendar_month' },
     { id: 'drivers' as NavigationTab, label: 'Drivers', icon: 'group' }
-  ];
+  ].filter((t) => !allowed || allowed.includes(t.id));
 
   return (
     <nav className={`fixed bottom-0 left-0 w-full z-50 lg:hidden border-t shadow-2xl flex justify-around items-center h-16 px-2 backdrop-blur-lg transition-colors ${

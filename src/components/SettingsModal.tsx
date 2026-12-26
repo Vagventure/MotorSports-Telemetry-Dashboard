@@ -1,5 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ThemeMode } from '../types';
+import { RACE_CATALOG, type CatalogRace } from '../replay/raceCatalog';
+import { loadRaceSummary, type RaceSummary } from '../replay/raceSummary';
+import { RaceSelector } from './RaceSelector';
+
+/** The weather popup opens on the latest race with a stored summary. */
+const LATEST_SUMMARY_RACE: CatalogRace = RACE_CATALOG.filter((r) => r.summary).reduce((a, b) =>
+  Date.parse(b.raceStartUtc) > Date.parse(a.raceStartUtc) ? b : a
+);
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -258,17 +266,62 @@ export const SupportModal: React.FC<{ isOpen: boolean; onClose: () => void; them
   );
 };
 
+/**
+ * F1 weather button: the real weather of a race, as F1's own weather station recorded it while the race ran
+ * (stored in the race summaries by ml/src/export_race_summaries.py). Opens on the latest race with a summary.
+ */
 export const WeatherModal: React.FC<{ isOpen: boolean; onClose: () => void; theme?: ThemeMode }> = ({
   isOpen,
   onClose,
   theme = 'dark'
 }) => {
+  const [race, setRace] = useState<CatalogRace>(LATEST_SUMMARY_RACE);
+  const [summary, setSummary] = useState<RaceSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    setSummary(null);
+    setError(null);
+    if (!race.summary) {
+      setError(`No weather stored for the ${race.year} ${race.name} yet.`);
+      return;
+    }
+    loadRaceSummary(race)
+      .then((s) => live && setSummary(s))
+      .catch((e) => live && setError(String(e.message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, [isOpen, race]);
+
   if (!isOpen) return null;
   const isDark = theme === 'dark';
+  const c = summary?.conditions ?? null;
+  const fmt = (v: number | null | undefined, unit: string, digits = 1) =>
+    v == null ? '—' : `${v.toFixed(digits)}${unit}`;
+  const rainy = (c?.rainPct ?? 0) > 0;
+
+  const Tile: React.FC<{ label: string; value: string; sub?: string; accent?: string }> = ({ label, value, sub, accent }) => (
+    <div className={`p-4 rounded border text-center ${
+      isDark ? 'bg-[#15151C] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
+    }`}>
+      <div className="font-f1-sans text-[10px] uppercase font-bold text-[#888899]">{label}</div>
+      <div className="font-mono-f1 text-2xl sm:text-3xl font-black" style={accent ? { color: accent } : undefined}>
+        {value}
+      </div>
+      {sub && <div className="font-mono-f1 text-[10px] text-[#888899] mt-0.5">{sub}</div>}
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-md animate-fadeIn">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-md animate-fadeIn"
+      onClick={onClose}
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         className={`w-full max-w-lg rounded-lg border overflow-hidden shadow-2xl flex flex-col transition-colors ${
           isDark
             ? 'bg-[#0E0E12] border-[#2A2A36] text-white'
@@ -283,57 +336,52 @@ export const WeatherModal: React.FC<{ isOpen: boolean; onClose: () => void; them
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[#E10600]">wb_sunny</span>
             <h3 className="font-f1-title text-xl font-black uppercase tracking-tight">
-              MONACO TRACK CONDITIONS
+              Race Conditions
             </h3>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded flex items-center justify-center">
+          <button onClick={onClose} className="w-8 h-8 rounded flex items-center justify-center" aria-label="Close">
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className={`p-4 rounded border text-center ${
-              isDark ? 'bg-[#15151C] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
-            }`}>
-              <div className="font-f1-sans text-[10px] uppercase font-bold text-[#888899]">
-                Track Temperature
-              </div>
-              <div className="font-mono-f1 text-3xl font-black text-[#E10600]">42.8°C</div>
-            </div>
-
-            <div className={`p-4 rounded border text-center ${
-              isDark ? 'bg-[#15151C] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
-            }`}>
-              <div className="font-f1-sans text-[10px] uppercase font-bold text-[#888899]">
-                Air Temperature
-              </div>
-              <div className="font-mono-f1 text-3xl font-black">26.4°C</div>
-            </div>
-
-            <div className={`p-4 rounded border text-center ${
-              isDark ? 'bg-[#15151C] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
-            }`}>
-              <div className="font-f1-sans text-[10px] uppercase font-bold text-[#888899]">
-                Rain Risk
-              </div>
-              <div className="font-mono-f1 text-3xl font-black text-[#00D2BE]">0% DRY</div>
-            </div>
-
-            <div className={`p-4 rounded border text-center ${
-              isDark ? 'bg-[#15151C] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
-            }`}>
-              <div className="font-f1-sans text-[10px] uppercase font-bold text-[#888899]">
-                Wind Speed
-              </div>
-              <div className="font-mono-f1 text-3xl font-black">8.2 KM/H</div>
-            </div>
+        <div className="p-6 flex flex-col gap-4">
+          <RaceSelector race={race} onSelect={setRace} theme={theme} />
+          <div className="flex justify-between items-baseline gap-3 -mt-1">
+            <span className="font-f1-sans text-xs text-[#888899] truncate">
+              {summary ? `${summary.circuit}, ${summary.country} · ${summary.date}` : ''}
+            </span>
+            {c && (
+              <span className={`font-mono-f1 text-[11px] font-bold shrink-0 ${rainy ? 'text-[#3B82F6]' : 'text-[#00D2BE]'}`}>
+                {rainy ? `RAIN IN ${Math.round(c.rainPct ?? 0)}% OF THE RACE` : 'DRY RACE'}
+              </span>
+            )}
           </div>
+
+          {error && <p className="font-mono-f1 text-xs text-[#E8C547]">{error}</p>}
+          {!error && !summary && <p className="font-mono-f1 text-xs text-[#888899]">Loading…</p>}
+          {summary && !c && <p className="font-mono-f1 text-xs text-[#888899]">No weather readings for this race.</p>}
+
+          {c && (
+            <div className="grid grid-cols-2 gap-4">
+              <Tile
+                label="Track Temperature"
+                value={fmt(c.trackC, '°C')}
+                sub={c.trackMinC != null && c.trackMaxC != null ? `${c.trackMinC.toFixed(1)} – ${c.trackMaxC.toFixed(1)}°C` : undefined}
+                accent="#E10600"
+              />
+              <Tile label="Air Temperature" value={fmt(c.airC, '°C')} />
+              <Tile label="Humidity" value={fmt(c.humidityPct, '%', 0)} />
+              <Tile label="Wind Speed" value={fmt(c.windKph, ' KM/H')} />
+            </div>
+          )}
         </div>
 
-        <div className={`px-6 py-4 border-t flex justify-end ${
+        <div className={`px-6 py-4 border-t flex justify-between items-center gap-3 ${
           isDark ? 'bg-[#14141A] border-[#22222A]' : 'bg-[#F4F4F8] border-[#E2E2E8]'
         }`}>
+          <span className="font-f1-sans text-[10px] text-[#888899]">
+            {c ? `Race averages from ${c.readings} readings of F1's weather station.` : ''}
+          </span>
           <button
             onClick={onClose}
             className="bg-[#E10600] text-white font-bold uppercase tracking-wider text-xs px-6 py-2 rounded"

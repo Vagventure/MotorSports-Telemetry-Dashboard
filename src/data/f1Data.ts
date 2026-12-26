@@ -1,4 +1,171 @@
-import { Driver, Constructor, ClassificationRow, RaceEvent, LiveTelemetryData } from '../types';
+import {
+  Driver,
+  Constructor,
+  ClassificationRow,
+  RaceEvent,
+  LiveTelemetryData,
+  ChampionshipStandings,
+  RaceResultRow,
+  RaceResultView,
+  StandingsDriver,
+  StandingsTeam,
+} from '../types';
+import { API_URL } from './apiUrl';
+
+/* ------------------------------------------------------------------ */
+/* Real championship standings                                          */
+/* ------------------------------------------------------------------ */
+/* Built offline from F1's official results by ml/src/export_f1_standings.py into
+ * server/data/f1/standings_<year>.json. Re-run that script after a race weekend.
+ * (The DRIVERS / CONSTRUCTORS lists further down are the original sample data; the
+ * Grid Drivers gallery still uses them.) */
+
+/** Seasons with a standings file, newest first. */
+export const F1_STANDINGS_SEASONS = [2026, 2025, 2024];
+
+interface F1StandingsFile {
+  year: number;
+  afterEvent: string;
+  drivers: StandingsDriver[];
+  constructors: StandingsTeam[];
+}
+
+/* Race calendar: built by ml/src/export_f1_calendar.py into server/data/f1/calendar_<year>.json
+ * (same layout as the MotoGP calendar). */
+export const F1_CALENDAR_SEASONS = [2026, 2025, 2024];
+
+export interface F1CalendarEvent {
+  round: number;
+  name: string;
+  /** ISO 2-letter country code (for the flag); null if unknown. */
+  country: string | null;
+  countryName: string;
+  circuit: string;
+  dateStart: string | null;
+  dateEnd: string | null;
+  sprint: boolean;
+  status: 'finished' | 'upcoming';
+  winner?: string;
+  winnerTeam?: string;
+  winnerTime?: string;
+  podium?: string[];
+  /** "Name (1:18.518)" */
+  pole?: string;
+  fastestLap?: string;
+  sprintWinner?: string;
+  /** e.g. "full details not published yet" */
+  note?: string;
+  /** A full results file exists (server/data/races/<year>_R<round>.json). */
+  hasResults?: boolean;
+}
+
+/** Full results of one race, from its summary file (server/data/races/<year>_R<round>.json). */
+interface F1SummaryRow {
+  pos: number | null;
+  posText: string;
+  code: string;
+  number: string;
+  firstName: string;
+  lastName: string;
+  team: string;
+  teamColor: string | null;
+  timeRet: string;
+  pts: number;
+  status: 'finished' | 'lapped' | 'dnf' | 'dsq' | 'dns';
+}
+
+interface F1SummaryFile {
+  round: number;
+  event: string;
+  circuit: string;
+  country: string;
+  date: string;
+  classification: F1SummaryRow[];
+  sprintClassification?: F1SummaryRow[];
+  qualifying?: { pos: number | null; firstName: string | null; lastName: string; best: number | null }[];
+  fastestLap: { code: string; time: number } | null;
+}
+
+function lapTime(seconds: number | null | undefined): string | null {
+  if (seconds == null) return null;
+  const m = Math.floor(seconds / 60);
+  return `${m}:${(seconds - m * 60).toFixed(3).padStart(6, '0')}`;
+}
+
+function f1Row(r: F1SummaryRow): RaceResultRow {
+  const finished = r.status === 'finished' || r.status === 'lapped';
+  return {
+    pos: r.pos,
+    posText: r.pos != null ? String(r.pos) : r.posText,
+    number: Number(r.number) || null,
+    name: `${r.firstName} ${r.lastName}`,
+    team: r.team,
+    teamColor: r.teamColor,
+    timeOrGap: r.timeRet,
+    points: r.pts,
+    finished,
+  };
+}
+
+/** One F1 race's results in the shared shape. The flag code and the weekend's dates come from the
+ *  calendar entry (`event`): the race file itself only knows the race day. */
+export function loadF1RaceResult(
+  year: number,
+  round: number,
+  event?: Pick<F1CalendarEvent, 'country' | 'dateStart' | 'dateEnd'>
+): Promise<RaceResultView> {
+  return fetch(`${API_URL}/races/${year}/${round}`)
+    .then((res) => {
+      if (!res.ok) throw new Error(`No results for ${year} round ${round} (${res.status})`);
+      return res.json() as Promise<F1SummaryFile>;
+    })
+    .then((s) => {
+      const pole = (s.qualifying ?? []).find((q) => q.pos === 1);
+      const fl = s.fastestLap ? s.classification.find((r) => r.code === s.fastestLap!.code) : undefined;
+      return {
+        round: s.round ?? round,
+        name: s.event,
+        circuit: s.circuit,
+        country: event?.country ?? null,
+        countryName: s.country,
+        dateStart: event?.dateStart ?? s.date,
+        dateEnd: event?.dateEnd ?? s.date,
+        race: s.classification.map(f1Row),
+        sprint: (s.sprintClassification ?? []).map(f1Row),
+        pole: pole ? { name: `${pole.firstName ?? ''} ${pole.lastName}`.trim(), time: lapTime(pole.best) } : null,
+        fastestLap: s.fastestLap
+          ? { name: fl ? `${fl.firstName} ${fl.lastName}` : s.fastestLap.code, time: lapTime(s.fastestLap.time) }
+          : null,
+      };
+    });
+}
+
+export function loadF1Calendar(year: number): Promise<F1CalendarEvent[]> {
+  return fetch(`${API_URL}/f1/calendar/${year}`)
+    .then((res) => {
+      if (!res.ok) throw new Error(`No F1 calendar for ${year} (${res.status})`);
+      return res.json() as Promise<{ year: number; events: F1CalendarEvent[] }>;
+    })
+    .then((file) => file.events);
+}
+
+const f1StandingsCache = new Map<number, Promise<ChampionshipStandings>>();
+
+export function loadF1Standings(year: number): Promise<ChampionshipStandings> {
+  let pending = f1StandingsCache.get(year);
+  if (!pending) {
+    pending = fetch(`${API_URL}/f1/standings/${year}`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`No F1 standings for ${year} (${res.status})`);
+        return res.json() as Promise<F1StandingsFile>;
+      })
+      .then((file) => ({ sport: 'f1' as const, ...file }));
+    f1StandingsCache.set(year, pending);
+    pending.catch(() => f1StandingsCache.delete(year));   // a failed load can be retried
+  }
+  return pending;
+}
+
 
 export const ASSETS = {
   userAvatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBctkng2cY7y9Jw9qLFt4jI4ctxqVu3UHy9RA8F2l6ZmkhUTVQR-sQhGBYnrCvGhhP-EO8fjbuTPopbmRoGC1q4eJrYFh6At4dnvaor-9EgS5pgQ1TIlQbUe191JaXCZc32qr_eea1NgcCeaIRauF0MmvcZBbbYtWNmsMZivsRVB57_GuzvMqEDbHYprCugT0gdOq4KBLdPHCMDIi_dTd99I5Kbk5PPGfZJPV2mldmDXgr6pJC1Lzo',

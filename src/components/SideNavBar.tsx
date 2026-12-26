@@ -9,7 +9,47 @@ interface SideNavBarProps {
   onOpenSupport: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  /** Which series' page this is; sets the header and bottom card text. Defaults to F1. */
+  sport?: 'f1' | 'motogp' | 'formulae' | 'gt3';
+  /** The tabs this series has (Formula E and GT3: standings and calendar only). Defaults to all. */
+  tabs?: NavigationTab[];
 }
+
+/** Per-series sidebar text. MotoGP has no telemetry HUD, so its card links to the race timing page instead. */
+const SIDEBAR_TEXT = {
+  f1: {
+    series: 'FIA Formula 1 2024',
+    status: '● 20 CARS ACTIVE',
+    cardLabel: 'CIRCUIT DE MONACO',
+    cardTitle: 'Live Timing & HUD',
+    cardText: 'Real-time RPM tachometer, shift lights, speed trap, and throttle/brake telemetry.',
+    cardAction: 'Launch HUD',
+  },
+  motogp: {
+    series: 'FIM MotoGP 2026',
+    status: '● 22 RIDERS ON THE GRID',
+    cardLabel: '2025 – 2026 SEASONS',
+    cardTitle: 'Race Timing & Results',
+    cardText: 'Winner, gaps to the winner, pole, fastest lap and full race and sprint classifications for every round.',
+    cardAction: 'Open Race Timing',
+  },
+  formulae: {
+    series: 'ABB FIA Formula E',
+    status: '● SEASONS 11 & 12',
+    cardLabel: '2024-25 – 2025-26 SEASONS',
+    cardTitle: 'Results & Standings',
+    cardText: 'Every E-Prix with its full race classification, and the drivers\', teams\' and manufacturers\' standings.',
+    cardAction: 'Open Race Results',
+  },
+  gt3: {
+    series: 'GT World Challenge Europe',
+    status: '● GT3 · ENDURANCE & SPRINT',
+    cardLabel: '2025 – 2026 SEASONS',
+    cardTitle: 'Results & Standings',
+    cardText: 'Every Endurance and Sprint Cup race with its full classification, and the drivers\' and teams\' standings.',
+    cardAction: 'Open Race Results',
+  },
+} as const;
 
 export const SideNavBar: React.FC<SideNavBarProps> = ({
   currentTab,
@@ -18,9 +58,15 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
   onOpenSettings,
   onOpenSupport,
   theme,
-  onToggleTheme
-}) => {
+  onToggleTheme,
+  sport = 'f1',
+  tabs
+}: SideNavBarProps) => {
+  const shows = (tab: NavigationTab) => !tabs || tabs.includes(tab);
+  // Formula E and GT3 have no telemetry: their 'live' tab is a race results page.
+  const resultsOnly = sport === 'formulae' || sport === 'gt3';
   const isDark = theme === 'dark';
+  const text = SIDEBAR_TEXT[sport];
 
   return (
     <aside className={`h-[calc(100vh-65px)] w-64 hidden lg:flex flex-col fixed left-0 top-[65px] border-r py-6 px-4 z-40 justify-between transition-colors duration-200 overflow-y-auto ${
@@ -36,13 +82,13 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
         }`}>
           <div className="flex items-center gap-2 text-[#E10600] font-f1-sans text-[10px] font-black uppercase tracking-[0.25em] mb-1">
             <span className="w-2 h-2 rounded-full bg-[#E10600] blinking-dot"></span>
-            <span>FIA Formula 1 2024</span>
+            <span>{text.series}</span>
           </div>
           <h2 className="font-f1-title text-xl font-black tracking-tight leading-none">
             COMMAND SUITE
           </h2>
           <div className="flex items-center gap-2 font-mono-f1 text-[11px] text-[#00D2BE] mt-1.5 font-bold">
-            <span>● 20 CARS ACTIVE</span>
+            <span>{text.status}</span>
           </div>
         </div>
 
@@ -62,6 +108,7 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
             <span>Standings</span>
           </button>
 
+          {shows('live') && (
           <button
             onClick={() => onTabChange('live')}
             className={`flex items-center gap-3.5 px-3.5 py-3 rounded transition-all text-left relative group ${
@@ -72,12 +119,13 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
                 : 'text-[#555566] hover:text-[#111115] hover:bg-[#F2F2F6]'
             }`}
           >
-            <span className="material-symbols-outlined text-[18px]">sensors</span>
+            <span className="material-symbols-outlined text-[18px]">{resultsOnly ? 'emoji_events' : 'sensors'}</span>
             <div className="flex items-center justify-between flex-1">
-              <span>Live Telemetry</span>
+              <span>{resultsOnly ? 'Race Results' : 'Live Telemetry'}</span>
               <span className="w-1.5 h-1.5 rounded-full bg-white blinking-dot"></span>
             </div>
           </button>
+          )}
 
           <button
             onClick={() => onTabChange('results')}
@@ -93,6 +141,7 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
             <span>Race Calendar</span>
           </button>
 
+          {shows('drivers') && (
           <button
             onClick={() => onTabChange('drivers')}
             className={`flex items-center gap-3.5 px-3.5 py-3 rounded transition-all text-left relative group ${
@@ -106,6 +155,7 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
             <span className="material-symbols-outlined text-[18px]">group</span>
             <span>Grid Drivers</span>
           </button>
+          )}
         </nav>
       </div>
 
@@ -119,19 +169,21 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
         }`}>
           <div className="absolute top-0 right-0 w-12 h-12 bg-[#E10600]/10 rounded-bl-full pointer-events-none"></div>
           <span className="block font-f1-sans text-[9px] uppercase tracking-[0.25em] font-black text-[#E10600] mb-1">
-            CIRCUIT DE MONACO
+            {text.cardLabel}
           </span>
           <div className="font-f1-title text-base font-black leading-tight mb-1">
-            Live Timing & HUD
+            {text.cardTitle}
           </div>
           <p className="font-f1-sans text-[11px] leading-relaxed text-[#777788]">
-            Real-time RPM tachometer, shift lights, speed trap, and throttle/brake telemetry.
+            {text.cardText}
           </p>
           <button
-            onClick={onOpenLiveModal}
+            onClick={
+              sport === 'f1' ? onOpenLiveModal : () => onTabChange('live')
+            }
             className="mt-3 font-f1-sans text-[10px] uppercase tracking-[0.2em] font-black text-[#E10600] hover:text-[#FF1801] flex items-center gap-1.5 group"
           >
-            <span>Launch HUD</span>
+            <span>{text.cardAction}</span>
             <span className="group-hover:translate-x-1 transition-transform">&rarr;</span>
           </button>
         </div>
