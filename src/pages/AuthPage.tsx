@@ -4,14 +4,16 @@
  */
 
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
 import { API_URL } from '../data/apiUrl';
 
 /**
  * Login and registration form (the screen only).
  *
  * Register: checks the values in the browser, then sends them to our server (POST /api/auth/register).
- * Login: still only checks the values in the browser, because the server has no login route yet.
+ * Login: checks the values, then asks the server to log in (POST /api/auth/login, through useAuth). On success the
+ * server sets the login cookie and we go to the dashboard.
  */
 
 type Mode = 'login' | 'register';
@@ -99,7 +101,8 @@ function AuthForm({ mode }: { mode: Mode }) {
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [passedChecks, setPassedChecks] = useState(false); // login only: the form is valid but there is no server route yet
+  const { login, sessionExpired } = useAuth();
+  const navigate = useNavigate();
   const [sending, setSending] = useState(false); // true while we wait for the server's answer
   const [created, setCreated] = useState(false); // register only: the server created the account
   const [formError, setFormError] = useState(''); // a problem that belongs to no single field (server down, rate limit, ...)
@@ -107,7 +110,6 @@ function AuthForm({ mode }: { mode: Mode }) {
   // Typing again hides the old green notice.
   const edited = (setter: (value: string) => void) => (value: string) => {
     setter(value);
-    setPassedChecks(false);
     setCreated(false);
     setFormError('');
   };
@@ -120,12 +122,22 @@ function AuthForm({ mode }: { mode: Mode }) {
     setFormError('');
     const found = validate(mode, email, password, confirm);
     setErrors(found);
-    const valid = Object.keys(found).length === 0;
-    setPassedChecks(valid && !isRegister);
-    if (!valid || !isRegister) return;
+    if (Object.keys(found).length > 0) return;
 
-    // The checks above are only for convenience: the server checks everything again.
     setSending(true);
+
+    if (!isRegister) {
+      const result = await login(email, password); // the cookie is set by the server's reply
+      if (result.ok) {
+        navigate('/');
+      } else {
+        setFormError(result.error ?? 'Something went wrong. Please try again.');
+        setSending(false);
+      }
+      return;
+    }
+
+    // Register. The checks above are only for convenience: the server checks everything again.
     try {
       const response = await fetch(`${API_URL}/auth/register`, {
         method: 'POST',
@@ -207,8 +219,15 @@ function AuthForm({ mode }: { mode: Mode }) {
         disabled={sending}
         className="w-full bg-[#E10600] hover:bg-[#FF1801] active:scale-[0.98] disabled:opacity-60 disabled:cursor-wait text-white font-bold uppercase tracking-[0.18em] text-xs py-3 rounded shadow-[0_2px_12px_rgba(225,6,0,0.4)] transition-all"
       >
-        {sending ? 'Creating…' : isRegister ? 'Create account' : 'Sign in'}
+        {sending ? (isRegister ? 'Creating…' : 'Signing in…') : isRegister ? 'Create account' : 'Sign in'}
       </button>
+
+      {/* Sent here because the login ran out of time (not because they signed out) */}
+      {!isRegister && sessionExpired && !formError && (
+        <p role="status" className="text-xs rounded border border-[#8A6D00] bg-[#2A230A] text-[#E8C547] px-3 py-2.5">
+          Your session expired. Please sign in again.
+        </p>
+      )}
 
       {formError && (
         <p role="alert" className="text-xs rounded border border-[#E10600] bg-[#2A0F0E] text-[#FF6B63] px-3 py-2.5">
@@ -222,17 +241,16 @@ function AuthForm({ mode }: { mode: Mode }) {
         </p>
       )}
 
-      {passedChecks && (
-        <p role="status" className="text-xs rounded border border-[#1F6F3F] bg-[#0F2A1B] text-[#7BE0A3] px-3 py-2.5">
-          The form is valid. Sign-in is not connected to the server yet, so nothing was sent.
-        </p>
-      )}
     </form>
   );
 }
 
 export default function AuthPage({ mode }: { mode: Mode }) {
   const isRegister = mode === 'register';
+  const { user } = useAuth();
+
+  // Already logged in: there is nothing to do on these pages, so go to the home page.
+  if (user) return <Navigate to="/" replace />;
 
   return (
     <div className="min-h-screen bg-[#0A0A0C] text-white font-f1-sans flex items-center justify-center px-4 py-10">

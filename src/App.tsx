@@ -9,16 +9,21 @@ import F1Section from './pages/F1Section';
 import MotoGPSection from './pages/MotoGPSection';
 import ComingSoon from './pages/ComingSoon';
 import AuthPage from './pages/AuthPage';
+import HomePage from './pages/HomePage';
+import ProtectedRoute from './auth/ProtectedRoute';
 
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/f1" replace />} />   {/* bare localhost:3000 → /f1 */}
-      <Route path="/f1/*" element={<F1Section />} />               {/* everything you have today */}
-      <Route path="/motogp/*" element={<MotoGPSection sport="MotoGP" />} />
-      <Route path="/gt3/*" element={<ComingSoon sport="GT3" />} />
-      <Route path="/formulae/*" element={<ComingSoon sport="FormulaE" />} />
+      <Route path="/" element={<HomePage />} />                    {/* bare localhost:3000 → the home page */}
+      {/* The dashboards need a login: ProtectedRoute shows them to logged-in visitors and sends everyone else to /login */}
+      <Route element={<ProtectedRoute />}>
+        <Route path="/f1/*" element={<F1Section />} />               {/* everything you have today */}
+        <Route path="/motogp/*" element={<MotoGPSection sport="MotoGP" />} />
+        <Route path="/gt3/*" element={<ComingSoon sport="GT3" />} />
+        <Route path="/formulae/*" element={<ComingSoon sport="FormulaE" />} />
+      </Route>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />
       <Route path="*" element={<Navigate to="/f1" replace />} />    unknown URL
