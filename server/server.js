@@ -2,6 +2,8 @@ import 'dotenv/config'; // loads the .env file into process.env (must come first
 import express from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
+import cookieParser from 'cookie-parser';
+import authRoutes from './routes/auth.js';
 import dataRoutes from './routes/data.js';
 import { checkDatabase } from './lib/db.js';
 
@@ -31,6 +33,9 @@ app.use(
 // 3. Middleware: read JSON bodies on incoming requests
 app.use(express.json());
 
+// 3b. Middleware: read the cookies the browser sends back (this is where the login token arrives)
+app.use(cookieParser());
+
 // 4. A first route, so we can check the server is alive
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -47,6 +52,9 @@ app.get('/api/health/db', async (req, res) => {
     res.status(503).json({ status: 'error', error: 'Cannot reach the database.' });
   }
 });
+
+// 4c. Accounts: register, login, logout and "who am I". These stay open to everyone (you cannot log in before you have an account).
+app.use('/api/auth', authRoutes);
 
 // 5. The data routes (races, standings, replays, ...), see routes/data.js.
 //    Later, login middleware goes right here, in front of the data routes:
