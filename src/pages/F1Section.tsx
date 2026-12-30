@@ -84,7 +84,6 @@ export default function F1Section() {
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         onOpenLiveModal={() => setIsLiveModalOpen(true)}
-        onOpenWeather={() => setIsWeatherOpen(true)}
         liveSubTab={liveSubTab}
         onLiveSubTabChange={setLiveSubTab}
         theme={theme}
@@ -116,6 +115,7 @@ export default function F1Section() {
           {currentTab === 'live' && (
             <LiveTelemetryScreen
               onOpenLiveModal={() => setIsLiveModalOpen(true)}
+              onOpenWeather={() => setIsWeatherOpen(true)}
               activeSubTab={liveSubTab}
               onSubTabChange={setLiveSubTab}
               theme={theme}

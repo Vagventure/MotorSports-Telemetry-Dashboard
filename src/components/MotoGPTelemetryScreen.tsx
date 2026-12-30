@@ -21,6 +21,8 @@ import { MotoGPSimReplay } from './MotoGPSimReplay';
 
 interface MotoGPTelemetryScreenProps {
   theme?: ThemeMode;
+  /** Opens the track conditions (weather) window. */
+  onOpenWeather?: () => void;
 }
 
 const ACCENT = '#E10600';
@@ -59,7 +61,7 @@ function formatDates(start: string, end: string): string {
   return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 }
 
-export const MotoGPTelemetryScreen: React.FC<MotoGPTelemetryScreenProps> = ({ theme = 'dark' }) => {
+export const MotoGPTelemetryScreen: React.FC<MotoGPTelemetryScreenProps> = ({ theme = 'dark', onOpenWeather }) => {
   const isDark = theme === 'dark';
   const [year, setYear] = useState<number>(MOTOGP_CALENDAR_SEASONS[0]);
   const [events, setEvents] = useState<MotoGPEvent[]>([]);
@@ -134,6 +136,7 @@ export const MotoGPTelemetryScreen: React.FC<MotoGPTelemetryScreenProps> = ({ th
   return (
     <div className="flex flex-col gap-8">
       {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
       <div className="flex flex-col gap-2">
         <span className="font-mono-f1 text-[11px] uppercase tracking-[0.2em] font-bold text-[#888899]">
           {result ? `${result.circuit} // ${winner?.laps ?? '—'} laps // ${year} round ${result.round}` : 'MotoGP'}
@@ -147,6 +150,21 @@ export const MotoGPTelemetryScreen: React.FC<MotoGPTelemetryScreenProps> = ({ th
             : 'Loading…'}{' '}
           MotoGP publishes no live telemetry, so this page shows the official classification of each race.
         </p>
+      </div>
+
+      {onOpenWeather && (
+        <button
+          onClick={onOpenWeather}
+          className={`flex items-center gap-2 self-start sm:self-auto px-4 py-2 font-f1-sans text-xs uppercase tracking-wider font-bold rounded border transition-all ${
+            isDark
+              ? 'bg-[#181820] border-[#30303C] text-white hover:border-[#E10600]'
+              : 'bg-[#FFFFFF] border-[#D4D4DC] text-[#111115] hover:border-[#E10600]'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[16px]">wb_sunny</span>
+          Track conditions
+        </button>
+      )}
       </div>
 
       {error && <p className="font-mono-f1 text-xs text-[#E8C547]">{error}</p>}

@@ -10,6 +10,8 @@ import { formatLapTime } from '../replay/predictions';
 
 interface LiveTelemetryScreenProps {
   onOpenLiveModal: () => void;
+  /** Opens the race conditions (weather) window. */
+  onOpenWeather?: () => void;
   activeSubTab?: string;
   onSubTabChange?: (tab: string) => void;
   theme?: ThemeMode;
@@ -23,6 +25,7 @@ interface LiveTelemetryScreenProps {
  */
 export const LiveTelemetryScreen: React.FC<LiveTelemetryScreenProps> = ({
   onOpenLiveModal,
+  onOpenWeather,
   theme = 'dark'
 }) => {
   const [race, setRace] = useState<CatalogRace>(DEFAULT_RACE);
@@ -94,6 +97,19 @@ export const LiveTelemetryScreen: React.FC<LiveTelemetryScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-3 self-start sm:self-auto font-f1-sans text-xs">
+          {onOpenWeather && (
+            <button
+              onClick={onOpenWeather}
+              className={`flex items-center gap-2 px-4 py-2 uppercase tracking-wider font-bold rounded border transition-all ${
+                isDark
+                  ? 'bg-[#181820] border-[#30303C] text-white hover:border-[#E10600]'
+                  : 'bg-[#FFFFFF] border-[#D4D4DC] text-[#111115] hover:border-[#E10600]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">wb_sunny</span>
+              Race conditions
+            </button>
+          )}
           <button
             onClick={onOpenLiveModal}
             className={`px-4 py-2 uppercase tracking-wider font-bold rounded border transition-all ${
