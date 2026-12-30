@@ -109,8 +109,8 @@ router.post('/login', loginLimiter, async (req, res, next) => {
     const ok = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
     if (!user || !ok) return res.status(401).json({ error: 'Wrong email or password.' });
 
-    startSession(res, user);
-    res.json({ user: { id: user.id, email: user.email } });
+    const expiresIn = startSession(res, user);
+    res.json({ user: { id: user.id, email: user.email }, expiresIn }); // expiresIn: seconds until this login ends
   } catch (err) {
     next(err);
   }
@@ -133,7 +133,7 @@ router.get('/me', requireLogin, async (req, res, next) => {
       endSession(res); // the account was deleted after the token was made
       return res.status(401).json({ error: 'Not logged in.' });
     }
-    res.json({ user: rows[0] });
+    res.json({ user: rows[0], expiresIn: req.secondsLeft });
   } catch (err) {
     next(err);
   }

@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.js';
 import dataRoutes from './routes/data.js';
 import { checkDatabase } from './lib/db.js';
+import { requireLogin } from './lib/session.js';
 
 // 1. Create the app
 const app = express();
@@ -57,9 +58,9 @@ app.get('/api/health/db', async (req, res) => {
 app.use('/api/auth', authRoutes);
 
 // 5. The data routes (races, standings, replays, ...), see routes/data.js.
-//    Later, login middleware goes right here, in front of the data routes:
-//        app.use('/api', requireLogin);
-app.use('/api', dataRoutes);
+//    requireLogin runs first: with no valid login cookie the request stops here with a 401 and never reaches the data.
+//    This is the real lock. The check in the browser (ProtectedRoute) only decides which page to show.
+app.use('/api', requireLogin, dataRoutes);
 
 // 6. Anything under /api that no route handled: a clean JSON 404 instead of an HTML page
 app.use('/api', (req, res) => {
