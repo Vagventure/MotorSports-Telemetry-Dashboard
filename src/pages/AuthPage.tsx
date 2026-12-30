@@ -5,12 +5,13 @@
 
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { API_URL } from '../data/apiUrl';
 
 /**
  * Login and registration form (the screen only).
  *
- * Nothing is sent anywhere yet: pressing the button only checks the typed values in the browser.
- * Later the submit handler will call our Express server (POST /api/auth/login and /api/auth/register).
+ * Register: checks the values in the browser, then sends them to our server (POST /api/auth/register).
+ * Login: still only checks the values in the browser, because the server has no login route yet.
  */
 
 type Mode = 'login' | 'register';
@@ -98,19 +99,60 @@ function AuthForm({ mode }: { mode: Mode }) {
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [passedChecks, setPassedChecks] = useState(false);
+  const [passedChecks, setPassedChecks] = useState(false); // login only: the form is valid but there is no server route yet
+  const [sending, setSending] = useState(false); // true while we wait for the server's answer
+  const [created, setCreated] = useState(false); // register only: the server created the account
+  const [formError, setFormError] = useState(''); // a problem that belongs to no single field (server down, rate limit, ...)
 
   // Typing again hides the old green notice.
   const edited = (setter: (value: string) => void) => (value: string) => {
     setter(value);
     setPassedChecks(false);
+    setCreated(false);
+    setFormError('');
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); // stop the browser from reloading the page, which is what a form does by default
+    if (sending) return; // ignore a second click while the first request is still running
+
+    setCreated(false);
+    setFormError('');
     const found = validate(mode, email, password, confirm);
     setErrors(found);
-    setPassedChecks(Object.keys(found).length === 0);
+    const valid = Object.keys(found).length === 0;
+    setPassedChecks(valid && !isRegister);
+    if (!valid || !isRegister) return;
+
+    // The checks above are only for convenience: the server checks everything again.
+    setSending(true);
+    try {
+      const response = await fetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // The confirm box is not sent: the server only needs the password once.
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const body = await response.json().catch(() => ({}));
+
+      if (response.ok) {
+        setCreated(true);
+        setPassword('');
+        setConfirm('');
+      } else if (body.errors) {
+        // 400 / 409: the server named the broken fields, so show each message under its box.
+        setErrors({ email: body.errors.email, password: body.errors.password });
+      } else if (response.status === 429) {
+        setFormError(body.error ?? 'Too many attempts. Please try again later.');
+      } else {
+        setFormError('Something went wrong on the server. Please try again.');
+      }
+    } catch {
+      // fetch itself failed: the server is off or the network is down
+      setFormError('Cannot reach the server. Check your connection and try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -162,14 +204,27 @@ function AuthForm({ mode }: { mode: Mode }) {
 
       <button
         type="submit"
-        className="w-full bg-[#E10600] hover:bg-[#FF1801] active:scale-[0.98] text-white font-bold uppercase tracking-[0.18em] text-xs py-3 rounded shadow-[0_2px_12px_rgba(225,6,0,0.4)] transition-all"
+        disabled={sending}
+        className="w-full bg-[#E10600] hover:bg-[#FF1801] active:scale-[0.98] disabled:opacity-60 disabled:cursor-wait text-white font-bold uppercase tracking-[0.18em] text-xs py-3 rounded shadow-[0_2px_12px_rgba(225,6,0,0.4)] transition-all"
       >
-        {isRegister ? 'Create account' : 'Sign in'}
+        {sending ? 'Creating…' : isRegister ? 'Create account' : 'Sign in'}
       </button>
+
+      {formError && (
+        <p role="alert" className="text-xs rounded border border-[#E10600] bg-[#2A0F0E] text-[#FF6B63] px-3 py-2.5">
+          {formError}
+        </p>
+      )}
+
+      {created && (
+        <p role="status" className="text-xs rounded border border-[#1F6F3F] bg-[#0F2A1B] text-[#7BE0A3] px-3 py-2.5">
+          Account created. Signing in comes in the next step.
+        </p>
+      )}
 
       {passedChecks && (
         <p role="status" className="text-xs rounded border border-[#1F6F3F] bg-[#0F2A1B] text-[#7BE0A3] px-3 py-2.5">
-          The form is valid. The server is not connected yet, so nothing was sent.
+          The form is valid. Sign-in is not connected to the server yet, so nothing was sent.
         </p>
       )}
     </form>
