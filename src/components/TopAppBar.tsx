@@ -1,12 +1,15 @@
 import React from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { NavigationTab, ThemeMode } from '../types';
+import AccountMenu from './AccountMenu';
+import { SportId, useSportTransition } from '../transitions/SportTransition';
 
 interface TopAppBarProps {
   currentTab: NavigationTab;
   onTabChange: (tab: NavigationTab) => void;
   onOpenLiveModal: () => void;
-  onOpenWeather: () => void;
+  /** No longer used: the conditions button moved into the live telemetry screens. Kept optional so older callers still compile. */
+  onOpenWeather?: () => void;
   liveSubTab?: string;
   onLiveSubTabChange?: (sub: string) => void;
   theme: ThemeMode;
@@ -19,7 +22,6 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   currentTab,
   onTabChange,
   onOpenLiveModal,
-  onOpenWeather,
   liveSubTab = 'tire',
   onLiveSubTabChange,
   theme,
@@ -28,6 +30,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
 }) => {
   const isLiveTelemetryScreen = currentTab === 'live';
   const isDark = theme === 'dark';
+  const { goToSport } = useSportTransition(); // plays the sport-switch animation, then changes the page
 
   return (
     <header className={`w-full sticky top-0 z-50 transition-colors duration-200 border-b ${isDark
@@ -108,6 +111,12 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
                 <NavLink
                   key={item.id}
                   to={`/${item.id}`}
+                  onClick={(event) => {
+                    // A plain left click gets the animation. Ctrl/Cmd/Shift-click ("open in a new tab") keeps the browser's own behaviour.
+                    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    goToSport(item.id as SportId);
+                  }}
                   className={({ isActive }) =>
                     `py-1 relative transition-all cursor-pointer ${isActive
                       ? 'text-[#E10600]'
@@ -129,7 +138,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
           </nav>
         )}
 
-        {/* Right side Controls: Dark Mode Switcher, Weather & Cockpit Trigger */}
+        {/* Right side Controls: Dark Mode Switcher, Cockpit Trigger, and the account menu at the far right */}
         <div className="flex items-center gap-3 md:gap-4">
           {/* THEME SWITCHER TOGGLE (Classic F1 Dark / Light) */}
           <button
@@ -149,33 +158,6 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             </span>
           </button>
 
-          {/* Weather / Track Conditions button (F1 and MotoGP only: no conditions data for the others) */}
-          {(sport === 'f1' || sport === 'motogp') && (
-          <button
-            onClick={onOpenWeather}
-            title={sport === 'motogp' ? 'Track conditions' : 'Race conditions'}
-            className={`w-9 h-9 rounded border flex items-center justify-center transition-all ${isDark
-              ? 'bg-[#181820] border-[#30303C] text-[#9A9AA8] hover:text-white hover:border-[#E10600]'
-              : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#555566] hover:text-[#111115] hover:border-[#E10600]'
-              }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">wb_sunny</span>
-          </button>
-          )}
-
-          {/* Sign in: opens the login page (the form only for now, no accounts exist yet) */}
-          <Link
-            to="/login"
-            title="Sign in"
-            className={`flex items-center gap-2 px-3 py-1.5 rounded border transition-all ${isDark
-              ? 'bg-[#181820] border-[#30303C] text-[#E2E8F0] hover:border-[#E10600]'
-              : 'bg-[#F0F0F4] border-[#D4D4DC] text-[#1A1A22] hover:border-[#E10600]'
-              }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">account_circle</span>
-            <span className="hidden sm:inline font-f1-sans text-[11px] font-bold uppercase tracking-wider">Sign in</span>
-          </Link>
-
           {/* Launch Cockpit Modal (F1 Racing Red Button). The other series have no cockpit HUD: the button opens
               their 'live' tab instead (MotoGP's race timing, Formula E's and GT3's race results). */}
           <button
@@ -188,6 +170,9 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             </span>
             <span className="sm:hidden">{sport === 'f1' ? 'Live' : sport === 'motogp' ? 'Timing' : 'Results'}</span>
           </button>
+
+          {/* Account: "Sign in" when logged out, the avatar with a Sign out dropdown when logged in */}
+          <AccountMenu isDark={isDark} />
         </div>
       </div>
     </header>
