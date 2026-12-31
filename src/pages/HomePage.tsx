@@ -3,86 +3,104 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import React, { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import Avatar from '../components/Avatar';
+import AccountMenu from '../components/AccountMenu';
+import LapStage from '../home/LapStage';
+import PodiumGame from '../home/PodiumGame';
+import SeriesLanes from '../home/SeriesLanes';
+import { useHomeData } from '../home/homeData';
+import { SPORTS, sportOf } from '../home/sports';
+import type { SportId } from '../transitions/SportTransition';
+import '../home/home.css';
 
 /**
- * The first page a visitor sees (the "/" address).
- *
- * Deliberately plain for now: its job is to be the front door where the backend features (login, later
- * favourites and settings) hang off. The design comes later.
+ * The first page a visitor sees (the "/" address). It is public: everything it shows comes from one small file in
+ * public/home, never from the data API, which needs a login.
  */
 
-const SERIES = [
-  { to: '/f1', name: 'Formula 1', note: 'Standings, calendar, race replay and predictions' },
-  { to: '/motogp', name: 'MotoGP', note: 'Riders, results and race replay' },
-  { to: '/gt3', name: 'GT World Challenge', note: 'Standings, calendar and results' },
-  { to: '/formulae', name: 'Formula E', note: 'Standings, calendar and results' },
-];
+function OpenSport({ sport, label }: { sport: SportId; label: string }) {
+  return (
+    <Link to={`/${sport}`} className="home-button">
+      {label}
+    </Link>
+  );
+}
+
+function MainAction({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+
+  // Empty but the same height until the server has said who is logged in, so the button does not change under the mouse
+  if (loading) return <span className="home-button home-button-wait" aria-hidden="true" />;
+  if (user) return <>{children}</>;
+  return (
+    <Link to="/register" className="home-button">
+      Create an account
+    </Link>
+  );
+}
 
 export default function HomePage() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading } = useAuth();
+  const data = useHomeData();
+  const [sport, setSport] = useState<SportId>('f1'); // the championship on show at the top
+
+  // Leaving from far down this long page: the next page must start at its top.
+  useLayoutEffect(() => () => window.scrollTo(0, 0), []);
 
   return (
-    <div className="min-h-screen bg-[#0A0A0C] text-white font-f1-sans">
-      {/* Top bar: the brand on the left, the account state on the right */}
-      <header className="flex items-center justify-between px-4 md:px-8 py-4 border-b border-[#24242C]">
-        <div className="flex items-center gap-3 select-none">
-          <div className="bg-[#E10600] text-white font-f1-title font-black text-2xl tracking-tighter px-3 py-0.5 rounded-[3px]">
-            MS
-          </div>
-          <span className="font-f1-title text-2xl font-black tracking-tight leading-none">TELEMETRY</span>
+    <div className="home font-f1-sans" style={{ '--accent': sportOf(sport).color } as React.CSSProperties}>
+      <header className="home-header">
+        <div className="home-brand">
+          <span>MS</span> TELEMETRY
         </div>
 
         {/* Nothing is shown until the server has said who is logged in, so the buttons do not flash */}
         {!loading && !user && (
-          <div className="flex items-center gap-3">
-            <Link to="/login" className="text-sm font-bold text-[#E2E8F0] hover:text-white">
-              Sign in
-            </Link>
-            <Link
-              to="/register"
-              className="text-sm font-bold bg-[#E10600] hover:bg-[#FF1801] px-4 py-2 rounded transition-colors"
-            >
-              Create account
-            </Link>
-          </div>
+          <Link to="/login" className="home-quiet">
+            Sign in
+          </Link>
         )}
-        {!loading && user && (
-          <div className="flex items-center gap-3">
-            <Avatar email={user.email} imageUrl={user.avatarUrl} size={36} />
-            <button
-              type="button"
-              onClick={logout}
-              className="text-sm font-bold border border-[#30303C] hover:border-[#E10600] px-4 py-2 rounded transition-colors"
-            >
-              Sign out
-            </button>
-          </div>
-        )}
+        {!loading && user && <AccountMenu isDark />}
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-16">
-        <h1 className="font-f1-title text-4xl md:text-5xl uppercase tracking-wide">Motorsport telemetry</h1>
-        <p className="text-[#9A9AA8] mt-3 mb-10">
-          {user ? `Welcome back, ${user.email}.` : 'Standings, calendars, results and race replays for four championships.'}
-        </p>
+      <main>
+        <LapStage data={data} sport={sport} onSport={setSport}>
+          <div className="home-intro">
+            <h1>Every lap leaves a trace</h1>
+            <p>
+              MS Telemetry follows Formula 1, MotoGP, GT World Challenge and Formula E, and turns their races into something you can
+              replay, read and predict.
+            </p>
+            <MainAction>
+              <OpenSport sport={sport} label={`Open ${sportOf(sport).name}`} />
+            </MainAction>
+          </div>
+        </LapStage>
 
-        <ul className="grid gap-4 sm:grid-cols-2">
-          {SERIES.map((series) => (
-            <li key={series.to}>
-              <Link
-                to={series.to}
-                className="block h-full bg-[#141418] border border-[#24242C] hover:border-[#E10600] rounded-lg p-5 transition-colors"
-              >
-                <h2 className="font-f1-title text-xl uppercase tracking-wide">{series.name}</h2>
-                <p className="text-sm text-[#9A9AA8] mt-1">{series.note}</p>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <SeriesLanes />
+
+        {data && <PodiumGame games={data.games} start={sport} />}
+
+        <section className="home-end">
+          <h2>Now pick your race</h2>
+          <div className="home-end-actions">
+            <MainAction>
+              {SPORTS.map((s) => (
+                <React.Fragment key={s.id}>
+                  <OpenSport sport={s.id} label={s.name} />
+                </React.Fragment>
+              ))}
+            </MainAction>
+          </div>
+        </section>
       </main>
+
+      <footer className="home-footer">
+        <p>F1 timing data comes from FastF1. MotoGP replays are rebuilt from the official timing sheets.</p>
+        <p>A personal project, not connected to any of the championships shown here.</p>
+      </footer>
     </div>
   );
 }

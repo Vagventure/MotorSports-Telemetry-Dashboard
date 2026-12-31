@@ -1,0 +1,895 @@
+/* The home page. Every class starts with "home" so nothing here reaches the dashboards. */
+
+.home {
+  --ink: #f5f5f7;
+  --soft: #b4b4c0;
+  --line: #2b2b34;
+  --red: #e10600;
+  --edge: 20px;
+  background: #0a0a0c;
+  color: var(--ink);
+  overflow-x: clip; /* not "hidden": that would stop the pinned stage from sticking */
+}
+
+.home a,
+.home button,
+.home select {
+  touch-action: manipulation;
+}
+.home :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.home-wrap {
+  width: min(1360px, 100% - 40px);
+  margin-inline: auto;
+}
+@media (min-width: 900px) {
+  .home {
+    --edge: 48px;
+  }
+  .home-wrap {
+    width: min(1360px, 100% - 96px);
+  }
+}
+
+.home-h2 {
+  font-family: 'Anton', 'Titillium Web', sans-serif;
+  font-size: clamp(2.25rem, 1.4rem + 3vw, 4rem);
+  line-height: 1.05;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.home-text {
+  margin-top: 14px;
+  max-width: 56ch;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+
+.home-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 28px;
+  background: var(--red);
+  color: #fff;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
+}
+.home-button:hover {
+  background: #ff1e14;
+}
+.home-button:active {
+  transform: scale(0.97);
+}
+.home-button:disabled {
+  background: #26262e;
+  color: var(--soft);
+  cursor: default;
+}
+.home-button-wait {
+  visibility: hidden;
+  width: 200px;
+}
+.home-quiet {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 700;
+  color: var(--ink);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.home-quiet:hover {
+  background: #24242c;
+}
+
+/* ---------- header ---------- */
+.home-header {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(1360px, 100% - 40px);
+  margin-inline: auto;
+  padding-block: 16px;
+}
+.home-brand {
+  font-family: 'Anton', sans-serif;
+  font-size: 1.375rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.home-brand span {
+  background: var(--red);
+  padding: 0 10px;
+  border-radius: 3px;
+}
+
+/* ---------- the pinned stage ---------- */
+.home-stage {
+  height: 340vh;
+}
+.home-stage-pin {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+}
+.home-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y; /* sideways turns the circuit, up and down still scrolls the page */
+}
+.home-canvas:active {
+  cursor: grabbing;
+}
+
+.home-hero,
+.home-chart {
+  position: absolute;
+  inset: 0;
+  width: min(1360px, 100% - 40px);
+  margin-inline: auto;
+  pointer-events: none; /* the canvas underneath takes the drags */
+}
+.home-hero :is(a, button),
+.home-chart :is(input, button) {
+  pointer-events: auto;
+}
+
+.home-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 20px;
+  padding-bottom: 24px;
+}
+.home-intro h1 {
+  font-family: 'Anton', sans-serif;
+  font-size: clamp(2.75rem, 12.5vw, 4.5rem);
+  line-height: 1;
+  text-transform: uppercase;
+  max-width: 9ch;
+}
+.home-intro > p {
+  margin: 14px 0 20px;
+  max-width: 44ch;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: #d6d6de;
+  text-wrap: pretty;
+}
+
+.home-board {
+  font-size: 0.9375rem;
+}
+.home-board-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-weight: 700;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.home-board ol {
+  display: flex;
+}
+.home-board li {
+  flex: 1;
+  min-width: 0;
+}
+.home-board li:nth-child(n + 4) {
+  display: none;
+}
+.home-board li button {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--soft);
+  border-radius: 3px;
+}
+.home-board li button:hover,
+.home-board li button[aria-pressed='true'] {
+  background: #24242c;
+  color: #fff;
+}
+.home-board-bar {
+  flex-shrink: 0;
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+}
+.home-board-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: #fff;
+}
+.home-board-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--soft);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.home-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-right: 8px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+}
+
+@media (min-width: 900px) {
+  .home-header,
+  .home-hero,
+  .home-chart {
+    width: min(1360px, 100% - 96px);
+  }
+  .home-hero {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 48px;
+  }
+  .home-intro h1 {
+    font-size: clamp(4rem, min(7.6vw, 15svh), 8.5rem);
+    line-height: 0.98;
+  }
+  .home-intro > p {
+    font-size: 1.1875rem;
+    max-width: 40ch;
+    margin: 20px 0 26px;
+  }
+  .home-board {
+    width: min(50%, 700px);
+    flex-shrink: 0;
+  }
+  .home-board li:nth-child(n + 4) {
+    display: block;
+  }
+  .home-board li button {
+    padding: 0 8px;
+  }
+  .home-board-foot {
+    justify-content: space-between;
+  }
+}
+
+/* ---------- the four sports on the stage ---------- */
+.home-tabs {
+  position: absolute;
+  z-index: 4;
+  top: 72px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  justify-content: space-between;
+}
+.home-tabs button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--soft);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.home-tabs button:hover,
+.home-tabs button[aria-pressed='true'] {
+  color: #fff;
+}
+.home-tabs button > span {
+  /* fills up until the next sport takes over */
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
+  height: 3px;
+  transform-origin: left;
+}
+@media (min-width: 900px) {
+  .home-tabs {
+    top: 14px;
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    gap: 12px;
+    font-size: 1.0625rem;
+  }
+}
+
+/* ---------- the flat chart ---------- */
+.home-chart-head {
+  position: absolute;
+  inset: 64px 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.home-chart-head .home-text {
+  margin-top: 8px;
+}
+.home-readout {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.home-map {
+  display: none;
+  width: 190px;
+}
+.home-speed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Anton', sans-serif;
+  font-size: clamp(3rem, 6vw, 5.5rem);
+  line-height: 1;
+}
+.home-speed > span {
+  min-width: 1.45em; /* three digits, so the units do not jump about */
+  text-align: right;
+}
+.home-speed small {
+  font: 700 0.9375rem/1.35 'Titillium Web', sans-serif;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.home-pedals {
+  flex: 1;
+  max-width: 190px;
+  font-size: 0.875rem;
+}
+.home-pedals > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+.home-pedals dt {
+  width: 58px;
+  color: var(--soft);
+}
+.home-pedals dd {
+  font-weight: 700;
+}
+.home-pedal {
+  flex: 1;
+  height: 8px;
+  background: #26262e;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.home-pedal span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}
+
+.home-scrub {
+  position: absolute;
+  inset: 50% 0 14%; /* the same box as the chart in LapStage.tsx */
+}
+.home-scrub input {
+  width: 100%;
+  height: 100%;
+  opacity: 0; /* the canvas draws the marker: this is the invisible, keyboard-friendly control over it */
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.home-scrub:has(input:focus-visible) {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+.home-corners {
+  position: absolute;
+  inset: 86% 0 auto;
+  height: 44px;
+}
+.home-corners button {
+  position: absolute;
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0 6px;
+  font-size: 0.875rem;
+  color: var(--soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.home-corners button:hover {
+  color: #fff;
+}
+.home-classes {
+  position: absolute;
+  inset: calc(86% + 14px) 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -9px; /* so the first word lines up with the chart */
+}
+.home-classes button {
+  min-height: 44px;
+  padding: 0 9px;
+  font-weight: 700;
+  color: var(--soft);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.home-classes button:hover {
+  color: #fff;
+}
+.home-classes button[aria-pressed='true'] {
+  background: #f5f5f7;
+  color: #0a0a0c;
+}
+.home-bike {
+  width: 110px;
+  flex-shrink: 0;
+}
+.home-bike g {
+  transition: transform 0.12s linear;
+}
+.home-card {
+  color: var(--soft);
+  line-height: 1.45;
+}
+.home-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #fff;
+}
+.home-card-title span {
+  flex-shrink: 0;
+  width: 5px;
+  height: 22px;
+  border-radius: 2px;
+}
+.home-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 4px;
+  font-weight: 700;
+  color: #fff;
+}
+@media (max-width: 899px) {
+  .home-corners button:is(:nth-child(2), :nth-child(3)) {
+    display: none; /* no room next to their neighbours */
+  }
+  .home-corners button:nth-child(6) {
+    transform: translateX(-70%);
+  }
+}
+@media (min-width: 900px) {
+  .home-chart-head {
+    inset: 9% 0 auto;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 48px;
+  }
+  .home-map {
+    display: block;
+  }
+  .home-readout {
+    gap: 32px;
+  }
+  .home-pedals {
+    width: 180px;
+  }
+  .home-scrub {
+    inset: 36% 0 18%;
+  }
+  .home-classes {
+    gap: 8px;
+    inset: calc(82% + 18px) 0 auto;
+  }
+  .home-bike {
+    width: 230px;
+  }
+  .home-card {
+    width: 440px;
+    flex-shrink: 0;
+    min-height: 130px; /* long and short names take the same room */
+  }
+  .home-card-title {
+    font-size: 1.5rem;
+  }
+  .home-corners {
+    inset: 82% 0 auto;
+  }
+}
+
+/* ---------- the four lanes ---------- */
+.home-section-head {
+  padding-block: clamp(72px, 12vh, 140px) 48px;
+}
+.home-lane {
+  overflow: hidden;
+}
+.home-lane a {
+  position: relative;
+  display: block;
+  height: clamp(300px, 62vh, 560px);
+}
+.home-lane a:focus-visible {
+  outline-offset: -6px;
+}
+.home-lane-text {
+  position: absolute;
+  z-index: 1;
+  top: 28px;
+  left: max(var(--edge), (100% - 1360px) / 2);
+  right: 20px;
+}
+.home-lane-name {
+  display: block;
+  font-family: 'Anton', sans-serif;
+  font-size: clamp(2.5rem, 9.5vw, 9.5rem);
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--lane);
+  transition: color 0.35s;
+}
+.home-lane-note {
+  display: block;
+  margin-top: 10px;
+  font-size: 1.0625rem;
+  color: #dcdce4;
+}
+.home-lane-go {
+  position: absolute;
+  z-index: 3;
+  left: max(var(--edge), (100% - 1360px) / 2);
+  bottom: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.0625rem;
+}
+.home-lane-go .material-symbols-outlined {
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.home-vehicle {
+  position: absolute;
+  z-index: 2;
+  right: max(var(--edge), (100% - 1360px) / 2);
+  bottom: 64px;
+}
+.home-vehicle::after {
+  /* the shadow under the tyres */
+  content: '';
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: -7px;
+  height: 14px;
+  background: #000;
+  filter: blur(7px);
+  opacity: 0.75;
+  z-index: -1;
+}
+.home-vehicle img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (hover: hover) {
+  /* a bike lifts its front wheel */
+  .home-lane-motogp a:hover .home-vehicle img {
+    transform: translateX(3.5%) rotate(-9deg);
+    transform-origin: 17% 96%;
+  }
+}
+.home-streaks i {
+  position: absolute;
+  height: 2px;
+  width: 38%;
+  left: -40%;
+  background: var(--lane);
+  opacity: 0;
+}
+.home-streaks i:nth-child(1) { top: 40%; }
+.home-streaks i:nth-child(2) { top: 52%; animation-delay: 0.18s; width: 24%; }
+.home-streaks i:nth-child(3) { top: 63%; animation-delay: 0.05s; width: 52%; }
+.home-streaks i:nth-child(4) { top: 74%; animation-delay: 0.26s; }
+.home-streaks i:nth-child(5) { top: 82%; animation-delay: 0.12s; width: 46%; }
+
+@media (hover: hover) {
+  .home-lane a:hover .home-lane-name {
+    color: #fff;
+  }
+  .home-lane a:hover .home-lane-go .material-symbols-outlined {
+    transform: translateX(8px);
+  }
+  .home-lane:not(.home-lane-motogp) a:hover .home-vehicle img {
+    transform: translateX(3.5%);
+  }
+  .home-lane a:hover .home-streaks i {
+    animation: home-streak 0.6s linear infinite;
+  }
+}
+@keyframes home-streak {
+  from { transform: translateX(0); opacity: 0.85; }
+  to { transform: translateX(420%); opacity: 0.85; }
+}
+@media (max-width: 899px) {
+  .home-lane a {
+    height: 330px;
+  }
+  .home-vehicle {
+    width: min(78vw, 560px) !important;
+  }
+  .home-lane-motogp .home-vehicle {
+    width: 54vw !important;
+  }
+}
+
+/* ---------- beat the model ---------- */
+.home-podium {
+  display: grid;
+  gap: 40px;
+  padding-block: clamp(80px, 14vh, 160px);
+}
+.home-game-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 24px;
+}
+.home-game-tabs button {
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 700;
+  color: var(--soft);
+  border-bottom: 3px solid var(--line);
+  cursor: pointer;
+}
+.home-game-tabs button[aria-pressed='true'] {
+  color: #fff;
+  border-color: var(--accent);
+}
+.home-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 36px;
+  margin-top: 32px;
+}
+.home-score p {
+  font-weight: 700;
+}
+.home-score strong {
+  display: block;
+  font: 400 4.5rem/1 'Anton', sans-serif;
+}
+.home-score > span {
+  width: 100%;
+  color: var(--soft);
+}
+.home-select {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--soft);
+}
+.home-select select {
+  min-height: 48px;
+  padding: 0 14px;
+  background: #1a1a20;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.0625rem;
+  border: 1px solid #3a3a46;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.home-chances {
+  margin: 16px 0 24px;
+}
+.home-chances li {
+  border-bottom: 1px solid var(--line);
+  transition: opacity 0.4s;
+}
+.home-chances button {
+  display: grid;
+  grid-template-columns: 28px 52px 1fr 48px;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  cursor: pointer;
+}
+.home-chances button:disabled {
+  cursor: default;
+}
+.home-pick {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #6a6a7a;
+  border-radius: 4px;
+}
+.home-pick .material-symbols-outlined {
+  font-size: 20px;
+}
+.home-chances button:hover:not(:disabled) .home-pick {
+  border-color: #fff;
+}
+.home-chances button[aria-pressed='true'] .home-pick {
+  background: #fff;
+  border-color: #fff;
+  color: #0a0a0c;
+}
+.home-chance-code {
+  font-family: 'Anton', sans-serif;
+  font-size: 1.375rem;
+}
+.home-chance-code i {
+  display: inline-block;
+  width: 5px;
+  height: 20px;
+  margin-right: 12px;
+  border-radius: 2px;
+  vertical-align: -2px;
+}
+.home-chances.is-grid button {
+  grid-template-columns: 28px 1fr auto;
+}
+.home-chances.is-grid .home-chance-grid {
+  display: block;
+}
+.home-chance-grid {
+  display: none;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.home-chance-track {
+  height: 10px;
+}
+.home-chance-track i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  transform: scaleX(var(--share));
+  transform-origin: left;
+  animation: home-fill 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes home-fill {
+  from { transform: scaleX(0); }
+}
+.home-chance-value {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.home-chance-place {
+  grid-column: 2 / -1;
+  font-weight: 700;
+}
+.home-chance-place:empty {
+  display: none;
+}
+.home-chances.is-revealed li:not(.is-podium) {
+  opacity: 0.45;
+}
+.home-chances li.is-podium {
+  background: #202028;
+}
+.home-podium-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 24px;
+  min-height: 52px;
+}
+.home-podium-actions p {
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+@media (min-width: 900px) {
+  .home-podium {
+    grid-template-columns: 5fr 7fr;
+    gap: 88px;
+  }
+  .home-chances button {
+    grid-template-columns: 28px 58px 88px 1fr 52px 104px;
+    padding-inline: 10px;
+  }
+  .home-chances.is-grid button {
+    grid-template-columns: 28px 1fr 88px 104px;
+  }
+  .home-chance-grid {
+    display: block;
+  }
+  .home-chance-place,
+  .home-chance-place:empty {
+    display: block;
+    grid-column: auto;
+    text-align: right;
+  }
+}
+
+/* ---------- the end ---------- */
+.home-end {
+  background: var(--accent);
+  color: #0a0a0c;
+  transition: background-color 0.6s;
+  padding: clamp(72px, 14vh, 150px) 20px;
+  text-align: center;
+}
+.home-end h2 {
+  font-family: 'Anton', sans-serif;
+  font-size: clamp(2.75rem, 9vw, 8.5rem);
+  line-height: 1;
+  text-transform: uppercase;
+  text-wrap: balance;
+  margin-bottom: 36px;
+}
+.home-end .home-button {
+  background: #0a0a0c;
+}
+.home-end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.home-end .home-button:hover {
+  background: #26262e;
+}
+.home-footer {
+  width: min(1360px, 100% - 40px);
+  margin-inline: auto;
+  padding-block: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 32px;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home *,
+  .home *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

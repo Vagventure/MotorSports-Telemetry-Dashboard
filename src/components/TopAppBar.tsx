@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { NavigationTab, ThemeMode } from '../types';
 import AccountMenu from './AccountMenu';
+import { SportId, useSportTransition } from '../transitions/SportTransition';
 
 interface TopAppBarProps {
   currentTab: NavigationTab;
@@ -29,6 +30,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
 }) => {
   const isLiveTelemetryScreen = currentTab === 'live';
   const isDark = theme === 'dark';
+  const { goToSport } = useSportTransition(); // plays the sport-switch animation, then changes the page
 
   return (
     <header className={`w-full sticky top-0 z-50 transition-colors duration-200 border-b ${isDark
@@ -109,6 +111,12 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
                 <NavLink
                   key={item.id}
                   to={`/${item.id}`}
+                  onClick={(event) => {
+                    // A plain left click gets the animation. Ctrl/Cmd/Shift-click ("open in a new tab") keeps the browser's own behaviour.
+                    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    goToSport(item.id as SportId);
+                  }}
                   className={({ isActive }) =>
                     `py-1 relative transition-all cursor-pointer ${isActive
                       ? 'text-[#E10600]'
