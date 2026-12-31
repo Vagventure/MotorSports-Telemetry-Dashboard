@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import GoogleButton from '../auth/GoogleButton';
 import { API_URL } from '../data/apiUrl';
 
 /**
@@ -60,7 +61,7 @@ interface FieldProps {
 }
 
 // One label + input + error message. Written once so the three fields below stay short.
-function Field({ id, label, type, value, onChange, autoComplete, error, placeholder, trailing }: FieldProps) {
+export function Field({ id, label, type, value, onChange, autoComplete, error, placeholder, trailing }: FieldProps) {
   return (
     <div>
       <label htmlFor={id} className="block text-[11px] font-bold uppercase tracking-[0.18em] text-[#9A9AA8] mb-1.5">
@@ -201,6 +202,14 @@ function AuthForm({ mode }: { mode: Mode }) {
         }
       />
 
+      {!isRegister && (
+        <div className="-mt-2 text-right">
+          <Link to="/forgot-password" className="text-xs text-[#9A9AA8] hover:text-white">
+            Forgot password?
+          </Link>
+        </div>
+      )}
+
       {isRegister && (
         <Field
           id="confirm"
@@ -228,6 +237,9 @@ function AuthForm({ mode }: { mode: Mode }) {
           Your session expired. Please sign in again.
         </p>
       )}
+
+      {/* Hidden by itself when the server has no GOOGLE_CLIENT_ID. A Google failure shows in the same red box. */}
+      <GoogleButton mode={mode} onError={setFormError} />
 
       {formError && (
         <p role="alert" className="text-xs rounded border border-[#E10600] bg-[#2A0F0E] text-[#FF6B63] px-3 py-2.5">

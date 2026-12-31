@@ -34,6 +34,8 @@ interface AuthState {
   /** True when the last login ran out of time (as opposed to the person signing out). The login page shows a notice for it. */
   sessionExpired: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
+  /** Logs in with the "ID token" that Google's button hands the page. The server checks it with Google. */
+  loginWithGoogle: (idToken: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
 }
 
@@ -82,12 +84,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [expiresAt]);
 
-  const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
+  // Both ways of logging in end the same way (a cookie plus "N seconds left"), so one helper does the work.
+  const sendLogin = useCallback(async (path: string, payload: object): Promise<LoginResult> => {
     try {
-      const response = await fetch(`${API_URL}/auth/login`, {
+      const response = await fetch(`${API_URL}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
@@ -102,6 +105,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const login = useCallback(
+    (email: string, password: string) => sendLogin('/auth/login', { email: email.trim(), password }),
+    [sendLogin]
+  );
+  const loginWithGoogle = useCallback((idToken: string) => sendLogin('/auth/google', { idToken }), [sendLogin]);
+
   const logout = useCallback(async () => {
     try {
       await fetch(`${API_URL}/auth/logout`, { method: 'POST' }); // the server removes the cookie
@@ -111,7 +120,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, loading, sessionExpired, login, logout }), [user, loading, sessionExpired, login, logout]);
+  const value = useMemo(
+    () => ({ user, loading, sessionExpired, login, loginWithGoogle, logout }),
+    [user, loading, sessionExpired, login, loginWithGoogle, logout]
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

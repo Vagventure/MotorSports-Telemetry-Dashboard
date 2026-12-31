@@ -9,6 +9,7 @@ import F1Section from './pages/F1Section';
 import MotoGPSection from './pages/MotoGPSection';
 import ComingSoon from './pages/ComingSoon';
 import AuthPage from './pages/AuthPage';
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages';
 import HomePage from './pages/HomePage';
 import ProtectedRoute from './auth/ProtectedRoute';
 
@@ -26,6 +27,8 @@ export default function App() {
       </Route>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="*" element={<Navigate to="/f1" replace />} />    unknown URL
     </Routes>
   )
