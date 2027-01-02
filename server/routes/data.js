@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
-import { CACHE, DATA_ROOT, sendDataFile } from '../lib/sendDataFile.js';
+import { CACHE, DATA_ROOT, readFromDatabase, sendDataFile } from '../lib/sendDataFile.js';
 
 const router = Router();
 
@@ -59,13 +59,22 @@ serve('/series/:sport/results/:season/:round', (p) => `${p.sport}/results/${p.se
 /* ---------- 3. A route that changes what it sends ----------
    The riders file stores photo paths like "/motogp/riders/2025/93-marquez.webp" (a folder location).
    The server turns them into real URLs ("/api/motogp/riders/2025/93-marquez.webp"), so React never
-   needs to know where photos are kept. */
+   needs to know where photos are kept.
+   The online server has no photos, so there "photo" becomes null and the page shows the rider's initials. */
 router.get('/motogp/riders/:year', async (req, res, next) => {
   try {
-    const text = await fs.readFile(path.join(DATA_ROOT, 'motogp', `riders_${req.params.year}.json`), 'utf8');
+    const name = `motogp/riders_${req.params.year}.json`;
+    // The folder first, then the database (the same order as sendDataFile)
+    let hasPhotos = true;
+    const text = await fs.readFile(path.join(DATA_ROOT, name), 'utf8').catch(async (err) => {
+      const stored = err.code === 'ENOENT' ? await readFromDatabase(name) : null;
+      if (stored === null) throw err;
+      hasPhotos = false;
+      return stored;
+    });
     const lineup = JSON.parse(text);
     const withUrl = (rider) =>
-      rider.photo && rider.photo.startsWith('/motogp/riders/') ? { ...rider, photo: `/api${rider.photo}` } : rider;
+      rider.photo?.startsWith('/motogp/riders/') ? { ...rider, photo: hasPhotos ? `/api${rider.photo}` : null } : rider;
     res.set('Cache-Control', `private, max-age=${CACHE.fresh}`);
     res.json({ ...lineup, grid: (lineup.grid ?? []).map(withUrl), others: (lineup.others ?? []).map(withUrl) });
   } catch (err) {

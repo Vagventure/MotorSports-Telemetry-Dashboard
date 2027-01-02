@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pool } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,18 +15,38 @@ export const CACHE = {
 };
 
 /**
- * Sends one file from server/data, or a clean JSON 404 if it does not exist.
+ * Looks a JSON file up in the data_files table and returns its text, or null if it is not there.
+ * The online server has no server/data folder, so this is where its data comes from (see server/db/004_data_files.sql).
+ */
+export async function readFromDatabase(relPath) {
+  if (!relPath.endsWith('.json')) return null; // photos are not in the database
+  try {
+    const { rows } = await pool.query('SELECT content::text AS text FROM data_files WHERE name = $1', [relPath]);
+    return rows[0]?.text ?? null;
+  } catch (err) {
+    if (err.code === '42P01') return null; // "no such table": this database has no uploaded data
+    throw err;
+  }
+}
+
+/**
+ * Sends one file from server/data. If the folder does not have it, tries the database, and if that
+ * does not have it either, answers with a clean JSON 404.
  * `relPath` is built from values that already passed validation, so it can never point outside the data folder.
  */
 export function sendDataFile(res, next, relPath, { maxAge, notFound }) {
   res.set('Cache-Control', `private, max-age=${maxAge}`);
-  res.sendFile(relPath, { root: DATA_ROOT, dotfiles: 'deny', cacheControl: false }, (err) => {
+  res.sendFile(relPath, { root: DATA_ROOT, dotfiles: 'deny', cacheControl: false }, async (err) => {
     if (!err || res.headersSent) return; // sent fine, or the browser gave up halfway
-    if (err.code === 'ENOENT' || err.status === 404) {
+    if (err.code !== 'ENOENT' && err.status !== 404) return next(err);
+    try {
+      const text = await readFromDatabase(relPath);
+      if (text !== null) return res.type('json').send(text);
       res.set('Cache-Control', 'no-store'); // never remember a "not found"
       res.status(404).json({ error: notFound });
-      return;
+    } catch (dbError) {
+      res.set('Cache-Control', 'no-store');
+      next(dbError);
     }
-    next(err);
   });
 }

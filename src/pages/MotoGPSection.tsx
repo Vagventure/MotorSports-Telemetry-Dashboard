@@ -9,12 +9,13 @@ import { TopAppBar } from '../components/TopAppBar';
 import { SideNavBar } from '../components/SideNavBar';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { StandingsScreen } from '../components/StandingsScreen';
-import { LiveTelemetryScreen } from '../components/LiveTelemetryScreen';
+import { MotoGPTelemetryScreen } from '../components/MotoGPTelemetryScreen';
 import { DriversGalleryScreen } from '../components/DriversGalleryScreen';
 import { ResultsScreen } from '../components/ResultsScreen';
 import { LiveTelemetryModal } from '../components/LiveTelemetryModal';
 import { DriverDetailModal } from '../components/DriverDetailModal';
-import { SettingsModal, SupportModal, WeatherModal } from '../components/SettingsModal';
+import { SettingsModal, SupportModal } from '../components/SettingsModal';
+import { MotoGPConditionsModal } from '../components/MotoGPConditionsModal';
 
 
 export default function MotoGPSection() {
@@ -60,7 +61,7 @@ export default function MotoGPSection() {
       if (e.key === '3') setCurrentTab('standings');
       if (e.key === '4') setCurrentTab('drivers');
       if (e.key.toLowerCase() === 'd') toggleTheme();
-      if (e.key.toLowerCase() === 't') setIsLiveModalOpen(true);
+      if (e.key.toLowerCase() === 't') setCurrentTab('live');
       if (e.key === 'Escape') {
         setIsLiveModalOpen(false);
         setIsSettingsOpen(false);
@@ -81,12 +82,10 @@ export default function MotoGPSection() {
       }`}>
       {/* Top Application Bar with F1 Red Accent & Theme Switcher */}
       <TopAppBar
+        sport="motogp"
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         onOpenLiveModal={() => setIsLiveModalOpen(true)}
-        onOpenWeather={() => setIsWeatherOpen(true)}
-        liveSubTab={liveSubTab}
-        onLiveSubTabChange={setLiveSubTab}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -94,6 +93,7 @@ export default function MotoGPSection() {
       <div className="flex flex-1 flex-col lg:flex-row">
         {/* Left Side Navigation (Desktop) with F1 Red racing stripe */}
         <SideNavBar
+          sport="motogp"
           currentTab={currentTab}
           onTabChange={setCurrentTab}
           onOpenLiveModal={() => setIsLiveModalOpen(true)}
@@ -109,18 +109,14 @@ export default function MotoGPSection() {
             <StandingsScreen
               sport="motogp"
               onSelectDriver={(driver) => setSelectedDriver(driver)}
-              onOpenLiveModal={() => setIsLiveModalOpen(true)}
+              // MotoGP has no cockpit HUD: the banner's button opens the race timing tab instead
+              onOpenLiveModal={() => setCurrentTab('live')}
               theme={theme}
             />
           )}
 
           {currentTab === 'live' && (
-            <LiveTelemetryScreen
-              onOpenLiveModal={() => setIsLiveModalOpen(true)}
-              activeSubTab={liveSubTab}
-              onSubTabChange={setLiveSubTab}
-              theme={theme}
-            />
+            <MotoGPTelemetryScreen theme={theme} onOpenWeather={() => setIsWeatherOpen(true)} />
           )}
 
           {currentTab === 'drivers' && (
@@ -174,7 +170,7 @@ export default function MotoGPSection() {
         theme={theme}
       />
 
-      <WeatherModal
+      <MotoGPConditionsModal
         isOpen={isWeatherOpen}
         onClose={() => setIsWeatherOpen(false)}
         theme={theme}

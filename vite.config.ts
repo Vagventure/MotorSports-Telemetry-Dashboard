@@ -3,20 +3,13 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-// BASIC_SITE=true (set in vercel.json) builds only the home and login pages. The dashboards need the Express server
-// and files that are not on GitHub yet, so a "Coming soon" page takes their place. Remove it once both are online.
-const basicSite = process.env.BASIC_SITE === 'true';
-
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
-      alias: [
-        { find: '@', replacement: path.resolve(__dirname, '.') },
-        ...(basicSite
-          ? [{ find: /^\.\/pages\/(F1|MotoGP|Series)Section$/, replacement: path.resolve(__dirname, 'src/pages/ComingSoon.tsx') }]
-          : []),
-      ],
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

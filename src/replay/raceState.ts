@@ -57,6 +57,8 @@ export class RaceStateSampler {
   private intervalCursors = new Map<number, Cursor>();
   private weatherCursor = newCursor();
   private lapStarts = new Map<number, Uint32Array>();
+  /** When each driver's last recorded lap ended; no later lap start marks it. */
+  private finalLapEnds = new Map<number, number>();
   private weatherTimes: Uint32Array;
 
   constructor(private replay: ReplaySession) {
@@ -69,8 +71,18 @@ export class RaceStateSampler {
   /** Call after more laps arrive; cheap enough to run on every data update. */
   rebuildLapIndex(): void {
     const byDriver = new Map<number, number[]>();
+    this.finalLapEnds.clear();
+    const lastLap = new Map<number, number>();
     for (const lap of this.replay.laps) {
       if (lap.t == null || lap.t < 0) continue;
+      if (lap.lapNumber > (lastLap.get(lap.driverNumber) ?? 0)) {
+        lastLap.set(lap.driverNumber, lap.lapNumber);
+        if (lap.durationSec != null) {
+          this.finalLapEnds.set(lap.driverNumber, lap.t + lap.durationSec * 1000);
+        } else {
+          this.finalLapEnds.delete(lap.driverNumber);
+        }
+      }
       let arr = byDriver.get(lap.driverNumber);
       if (!arr) {
         arr = [];
@@ -106,6 +118,19 @@ export class RaceStateSampler {
       else hi = mid;
     }
     return lo;
+  }
+
+  /**
+   * Laps the driver has finished at `timeMs`. A lap is over once the next one
+   * starts; the final lap has no successor, so its own duration closes it.
+   */
+  lapsCompleted(driverNumber: number, timeMs: number): number {
+    const lap = this.lapFor(driverNumber, timeMs);
+    if (lap === 0) return 0;
+    const starts = this.lapStarts.get(driverNumber);
+    const end = this.finalLapEnds.get(driverNumber);
+    const onFinalLap = starts !== undefined && lap === starts.length;
+    return onFinalLap && end !== undefined && timeMs >= end ? lap : lap - 1;
   }
 
   private compoundFor(driverNumber: number, lap: number): string | null {
