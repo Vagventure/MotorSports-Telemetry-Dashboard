@@ -1,0 +1,185 @@
+/* The "are you human?" page. Every class starts with "gate" so nothing here reaches the other pages. */
+
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: hidden auto;
+  display: grid;
+  place-items: center;
+  padding: 24px 20px;
+  background: #0a0a0c;
+  color: #f5f5f7;
+  text-align: center;
+  transition: opacity 0.45s ease-out;
+}
+/* Passed: the page fades away with the site already standing behind it */
+.gate[data-phase='open'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The circuit behind everything, with one car's trace running round it */
+.gate-track {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 4vmin;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+  /* fades out in the middle, so the line never runs through the words */
+  mask-image: radial-gradient(ellipse 36% 46% at center, transparent 62%, #000 100%);
+}
+.gate-road {
+  stroke: #1c1c23;
+  stroke-width: 16;
+}
+.gate-trace {
+  stroke: #e10600;
+  stroke-width: 5;
+  opacity: 0.75;
+  stroke-dasharray: 9 91; /* the path counts as 100 long (pathLength), so the trace is 9% of a lap */
+  animation: gate-lap 7s linear infinite;
+}
+.gate[data-phase='failed'] .gate-trace {
+  animation-play-state: paused;
+  opacity: 0.25;
+}
+@keyframes gate-lap {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* In the same spot as the logo on the home page, so it stays put when this page fades */
+.gate-brand {
+  position: absolute;
+  top: 22px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: 'Anton', 'Titillium Web', sans-serif;
+  font-size: 1.375rem;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.gate-brand span {
+  padding: 0 10px;
+  border-radius: 3px;
+  background: #e10600;
+}
+@media (min-width: 900px) {
+  .gate-brand {
+    left: max(48px, 50vw - 680px);
+  }
+}
+
+.gate-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* The start lights: five boxes hanging from one beam, two lamps each */
+.gate-lights {
+  display: flex;
+  gap: clamp(8px, 2.4vw, 18px);
+  padding-top: 14px;
+  border-top: 5px solid #2b2b34;
+}
+.gate-light {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 8px;
+  background: #15151b;
+  border: 1px solid #2b2b34;
+}
+.gate-light::before {
+  content: '';
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  background: #2b2b34;
+}
+.gate-light i {
+  width: clamp(30px, 8.6vw, 54px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #26262e;
+  transition: background-color 0.12s, box-shadow 0.12s;
+}
+.gate-light[data-on='true'] i {
+  background: #ff1e14;
+  box-shadow: 0 0 26px rgb(255 30 20 / 0.55);
+  /* when several come on together, they still light one after the other */
+  transition-delay: calc(var(--i) * 70ms);
+}
+/* The light we are waiting for glows softly */
+.gate-light[data-next='true'] i {
+  animation: gate-wait 1.3s ease-in-out infinite alternate;
+}
+@keyframes gate-wait {
+  to {
+    background: #6b1512;
+  }
+}
+
+.gate-title {
+  margin-top: clamp(28px, 6vh, 48px);
+  font-family: 'Anton', 'Titillium Web', sans-serif;
+  font-size: clamp(2.75rem, 1.6rem + 5vw, 5rem);
+  line-height: 1;
+  text-transform: uppercase;
+}
+.gate-status {
+  margin-top: 14px;
+  min-height: 1.5em;
+  max-width: 44ch;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: #b4b4c0;
+  text-wrap: balance;
+}
+
+/* Cloudflare draws its box in here. The fixed size stops the page from jumping when it appears. */
+.gate-box {
+  margin-top: 26px;
+  min-width: 300px;
+  min-height: 65px;
+}
+.gate-retry {
+  min-height: 48px;
+  margin-top: 20px;
+  padding: 0 28px;
+  background: #e10600;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 4px;
+}
+.gate-retry:hover {
+  background: #ff1801;
+}
+.gate-retry:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-trace,
+  .gate-light[data-next='true'] i {
+    animation: none;
+  }
+  .gate {
+    transition: none;
+  }
+}

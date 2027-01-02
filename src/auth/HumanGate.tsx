@@ -5,12 +5,30 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { API_URL } from '../data/apiUrl';
+import './gate.css';
 
 /* The full-screen "are you human?" page, shown before anything else.
  *
  * Cloudflare's box (Turnstile) checks the browser and gives us a token. We send the token to our server, which asks
  * Cloudflare if it is real and then sets a cookie that lasts a day. The cookie is the real lock: this page only looks
- * after the waiting. We also note in localStorage when the day ends, so a returning visitor goes straight in. */
+ * after the waiting. We also note in localStorage when the day ends, so a returning visitor goes straight in.
+ *
+ * The five start lights show real progress: each step that finishes lights more of them, and passing puts them out. */
+
+type Phase = 'connecting' | 'loading' | 'checking' | 'verifying' | 'ready' | 'open' | 'failed';
+const PHASES: Record<Phase, { title: string; lit: number }> = {
+  connecting: { title: 'On the grid', lit: 0 }, // waiting for our server
+  loading: { title: 'Formation lap', lit: 1 }, // our server answered, Cloudflare's box is loading
+  checking: { title: 'Formation lap', lit: 2 }, // the box is checking the browser
+  verifying: { title: 'Formation lap', lit: 3 }, // our server asks Cloudflare if the token is real
+  ready: { title: 'Get ready', lit: 5 },
+  open: { title: 'Lights out', lit: 0 }, // the page fades away
+  failed: { title: 'Red flag', lit: 0 },
+};
+
+// The outline of Suzuka, the circuit the home page opens with (from public/home/home.json)
+const SUZUKA =
+  'M540 165Q567 133 591 105Q614 77 638 50Q661 22 685 -5Q709 -33 733 -61Q756 -89 780 -116Q803 -144 827 -172Q851 -200 875 -227Q898 -255 922 -283Q945 -311 968 -340Q990 -369 994 -404Q997 -440 981 -471Q965 -503 930 -504Q895 -506 873 -478Q850 -451 832 -419Q813 -388 788 -362Q762 -336 727 -329Q691 -322 662 -302Q633 -283 622 -248Q611 -213 589 -186Q566 -159 531 -153Q495 -147 462 -133Q429 -119 415 -87Q401 -55 414 -21Q426 13 427 48Q427 83 399 106Q371 128 337 140Q302 151 266 153Q230 154 196 143Q161 132 132 111Q102 90 80 61Q58 32 35 4Q12 -25 -20 -40Q-52 -55 -88 -59Q-124 -64 -153 -48Q-182 -32 -188 4Q-195 40 -202 76Q-210 111 -217 147Q-225 183 -229 219Q-234 255 -223 290Q-212 324 -211 357Q-210 390 -234 369Q-259 348 -278 317Q-297 286 -319 258Q-341 229 -372 210Q-403 191 -439 187Q-476 183 -512 187Q-548 191 -582 203Q-617 214 -649 231Q-682 247 -709 272Q-736 296 -754 327Q-773 358 -787 392Q-802 425 -819 457Q-837 489 -870 501Q-903 513 -938 504Q-973 495 -986 464Q-999 432 -980 401Q-962 370 -933 348Q-905 325 -875 305Q-845 284 -813 266Q-782 247 -749 230Q-717 213 -683 199Q-650 185 -615 173Q-581 160 -546 149Q-512 137 -477 126Q-443 114 -408 103Q-374 91 -339 80Q-305 68 -270 56Q-236 44 -201 33Q-166 22 -130 26Q-95 30 -62 46Q-30 62 0 84Q29 105 56 130Q82 155 108 181Q134 206 163 228Q192 249 225 239Q258 229 288 250Q317 270 353 271Q389 272 423 258Q457 244 485 221Q512 197 540 165Z';
 
 interface Turnstile {
   render: (element: HTMLElement, options: Record<string, unknown>) => string;
@@ -69,7 +87,8 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
   const [passed, setPassed] = useState(passedRecently);
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [message, setMessage] = useState('Connecting…');
-  const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState<Phase>('connecting');
+  const [gone, setGone] = useState(passed); // true once this page has faded away
   const [attempt, setAttempt] = useState(0); // "Try again" adds one, which starts everything over
   const box = useRef<HTMLDivElement>(null);
 
@@ -85,6 +104,7 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
         if (body) {
           if (!body.passed) remember(0); // the note was out of date, or the check was switched on since
           setPassed(body.passed);
+          setGone(body.passed);
           setSiteKey(body.siteKey ?? null);
           return;
         }
@@ -93,7 +113,7 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
       }
       if (cancelled) return;
       setMessage('The server is not answering.');
-      setFailed(true);
+      setPhase('failed');
     })();
     return () => {
       cancelled = true;
@@ -109,9 +129,10 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
     const fail = (text: string) => {
       if (cancelled) return;
       setMessage(text);
-      setFailed(true);
+      setPhase('failed');
     };
     const sendToken = async (token: string) => {
+      setPhase('verifying');
       setMessage('Almost there…');
       try {
         const response = await fetch(`${API_URL}/human`, {
@@ -121,19 +142,25 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) return fail(body.error ?? 'The check did not finish. Please try again.');
-        await wait(600); // long enough to see the green tick
-        if (cancelled) return;
         remember(body.expiresIn ? body.expiresIn * 1000 : DAY_MS);
-        setPassed(true);
+        if (cancelled) return;
+        setPhase('ready');
+        setMessage('You are through.');
+        await wait(900); // all five lights on
+        if (cancelled) return;
+        setPhase('open');
+        setPassed(true); // the site appears behind this page while it fades
       } catch {
         fail('Cannot reach the server. Check your connection and try again.');
       }
     };
 
+    setPhase('loading');
     setMessage('Checking that you are human…');
     loadTurnstile()
       .then(() => {
         if (cancelled || !box.current || !window.turnstile) return;
+        setPhase('checking');
         widgetId = window.turnstile.render(box.current, {
           sitekey: siteKey,
           theme: 'dark',
@@ -152,39 +179,64 @@ export default function HumanGate({ children }: { children: React.ReactNode }) {
     };
   }, [siteKey, passed, attempt]);
 
-  if (passed) return <>{children}</>;
+  // 3. Take this page away once it has faded.
+  useEffect(() => {
+    if (phase !== 'open') return;
+    const timer = setTimeout(() => setGone(true), 500);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  // The next light to come on glows while we wait for it.
+  const { title, lit } = PHASES[phase];
+  const waiting = phase === 'connecting' || phase === 'loading' || phase === 'checking';
 
   const tryAgain = () => {
-    setFailed(false);
+    setPhase('connecting');
     setMessage('Connecting…');
     setSiteKey(null);
     setAttempt((n) => n + 1);
   };
 
   return (
-    <main className="min-h-screen bg-[#0A0A0C] text-[#F3F4F6] flex flex-col items-center justify-center gap-6 px-6 text-center">
-      <div className="flex items-center gap-3">
-        <span className="font-f1-title font-black text-2xl bg-[#E10600] text-white px-3 py-1 rounded">MS</span>
-        <span className="font-f1-title font-black text-2xl uppercase">Telemetry</span>
-      </div>
-      <div>
-        <h1 className="font-f1-title text-3xl font-black uppercase tracking-tight">Formation lap</h1>
-        <p role="status" className="mt-2 text-sm text-[#9A9AA8]">
-          {message}
-        </p>
-      </div>
-      {/* Cloudflare draws its box in here. The fixed height stops the page from jumping when it appears. */}
-      <div ref={box} className="min-h-[65px] min-w-[300px] flex items-center justify-center" />
-      {failed && (
-        <button
-          type="button"
-          onClick={tryAgain}
-          className="bg-[#E10600] hover:bg-[#FF1801] text-white font-bold uppercase tracking-[0.18em] text-xs px-6 py-3 rounded transition-colors"
-        >
-          Try again
-        </button>
+    <>
+      {passed && children}
+      {!gone && (
+        <main className="gate" data-phase={phase}>
+          <svg className="gate-track" viewBox="-1040 -560 2080 1120" aria-hidden="true">
+            <path className="gate-road" d={SUZUKA} />
+            <path className="gate-trace" d={SUZUKA} pathLength={100} />
+          </svg>
+          <div className="gate-brand">
+            <span>MS</span> Telemetry
+          </div>
+          <div className="gate-body">
+            <div className="gate-lights" aria-hidden="true">
+              {[0, 1, 2, 3, 4].map((n) => (
+                <span
+                  key={n}
+                  className="gate-light"
+                  style={{ '--i': n } as React.CSSProperties}
+                  data-on={n < lit}
+                  data-next={waiting && n === lit}
+                >
+                  <i />
+                  <i />
+                </span>
+              ))}
+            </div>
+            <h1 className="gate-title">{title}</h1>
+            <p role="status" className="gate-status">
+              {message}
+            </p>
+            <div ref={box} className="gate-box" />
+            {phase === 'failed' && (
+              <button type="button" onClick={tryAgain} className="gate-retry">
+                Try again
+              </button>
+            )}
+          </div>
+        </main>
       )}
-      <p className="text-xs text-[#7A7A88]">A quick check by Cloudflare keeps bots off the track.</p>
-    </main>
+    </>
   );
 }
