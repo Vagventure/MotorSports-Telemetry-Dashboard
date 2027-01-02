@@ -12,6 +12,11 @@ import { requireLogin } from './lib/session.js';
 // 1. Create the app
 const app = express();
 
+// 1a. Online, requests pass through other servers (Vercel, then Render) before they reach us, so they all seem to come
+//     from the same address. TRUST_PROXY_HOPS says how many of those servers to look past to find the real visitor,
+//     which the rate limits need. Not set (on your own computer): look past none.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || false);
+
 // 1b. Security headers: Helmet adds a set of protective notes to every reply
 //     (no embedding in other sites, no MIME guessing, HTTPS only, ...) and removes the
 //     "X-Powered-By: Express" label. It sits first so that even 429 and 404 replies get them.
