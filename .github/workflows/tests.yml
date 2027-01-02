@@ -1,0 +1,46 @@
+# GitHub reads this file and runs the login tests by itself. The result shows as a green tick or a red cross next to the commit.
+name: Tests
+
+on:
+  push: # every push to any branch. Merging into main is also a push to main, so it runs then too
+  pull_request: # and on a pull request: tests your branch already combined with main, before you merge
+
+permissions:
+  contents: read # this job may read the code and nothing more
+
+jobs:
+  login-tests:
+    runs-on: ubuntu-latest # a clean Linux computer that GitHub lends us for a few minutes
+    timeout-minutes: 10
+
+    services:
+      postgres: # an empty PostgreSQL next to it, thrown away at the end
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: postgres # not a secret: this database only exists while the tests run
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/motorsports_test
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm # keeps downloaded packages for next time, so later runs are faster
+
+      - name: Install the packages
+        run: npm ci # installs exactly the versions in package-lock.json
+
+      - name: Run the tests
+        run: npm test

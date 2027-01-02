@@ -76,7 +76,7 @@ router.post('/register', registerLimiter, async (req, res, next) => {
   } catch (err) {
     // 23505 is PostgreSQL's code for "unique rule broken": the UNIQUE on users.email caught a repeat email.
     if (err.code === '23505') return res.status(409).json({ errors: { email: 'That email is already registered.' } });
-    next(err); // anything else goes to the error handler in server.js (logged there, hidden from the visitor)
+    next(err); // anything else goes to the error handler in app.js (logged there, hidden from the visitor)
   }
 });
 
