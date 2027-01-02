@@ -34,9 +34,6 @@ import type {
   WeatherSample,
 } from './types';
 
-/** Monaco 2024, matching the race the rest of the app is branded around. */
-export const DEFAULT_SESSION_KEY = 9523;
-
 const FALLBACK_COLOR = '#9AA0AE';
 
 export interface LoadProgress {

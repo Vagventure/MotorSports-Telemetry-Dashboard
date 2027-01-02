@@ -2,8 +2,10 @@
  * Type definitions for the race replay engine.
  *
  * Telemetry is stored columnar (parallel typed arrays) rather than as arrays of
- * objects. A full race is ~266 MB of raw OpenF1 JSON; packed this way it is
- * ~8 MB and the render loop can read it without allocating.
+ * objects. One driver's full-race position history is ~5.9 MB of raw OpenF1 JSON
+ * (46,538 samples); as three typed arrays it is ~0.56 MB (12 bytes per sample), and
+ * no per-sample objects are kept. (The render loop still creates small temporary
+ * objects per car per frame, and frame rate has not been profiled.)
  */
 
 /** Raw shapes returned by the OpenF1 REST API. */

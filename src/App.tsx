@@ -7,7 +7,7 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import F1Section from './pages/F1Section';
 import MotoGPSection from './pages/MotoGPSection';
-import ComingSoon from './pages/ComingSoon';
+import SeriesSection from './pages/SeriesSection';
 import AuthPage from './pages/AuthPage';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages';
 import HomePage from './pages/HomePage';
@@ -22,8 +22,8 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route path="/f1/*" element={<F1Section />} />               {/* everything you have today */}
         <Route path="/motogp/*" element={<MotoGPSection sport="MotoGP" />} />
-        <Route path="/gt3/*" element={<ComingSoon sport="GT3" />} />
-        <Route path="/formulae/*" element={<ComingSoon sport="FormulaE" />} />
+        <Route path="/gt3/*" element={<SeriesSection sport="gt3" />} />
+        <Route path="/formulae/*" element={<SeriesSection sport="formulae" />} />
       </Route>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />

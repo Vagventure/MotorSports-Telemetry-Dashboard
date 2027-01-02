@@ -89,7 +89,12 @@ export function of1<T>(
       } catch (err) {
         if (signal?.aborted) throw new Of1Error('aborted');
         if (attempt === MAX_RETRIES) {
-          throw new Of1Error(`Network error calling /${endpoint}: ${(err as Error).message}`);
+          // OpenF1's live-session 401 carries no CORS header, so the browser
+          // reports it as a network failure and the status is never visible.
+          throw new Of1Error(
+            `Could not reach OpenF1 (/${endpoint}: ${(err as Error).message}). If a live F1 ` +
+              'session is running, OpenF1 is locked to API-key holders until it ends; try again afterwards.'
+          );
         }
         await sleep(500 * 2 ** attempt);
         continue;
@@ -104,9 +109,33 @@ export function of1<T>(
         continue;
       }
 
+      // While an F1 session is live, OpenF1 refuses every unauthenticated
+      // request (past seasons included) with a 401. Waiting is the only fix
+      // for a keyless browser client, so say that rather than "failed".
+      if (res.status === 401) {
+        throw new Of1Error(
+          'OpenF1 is locked while a live F1 session is running. Past races can be replayed again once it ends.',
+          401
+        );
+      }
       if (!res.ok) throw new Of1Error(`/${endpoint} failed with ${res.status}`, res.status);
 
-      const body = (await res.json()) as T[] | { detail?: string };
+      // A response can start fine and still be cut off mid-download (a full
+      // race of positions is several MB), so the body read is retried too.
+      let body: T[] | { detail?: string };
+      try {
+        body = (await res.json()) as T[] | { detail?: string };
+      } catch (err) {
+        if (signal?.aborted) throw new Of1Error('aborted');
+        if (attempt === MAX_RETRIES) {
+          throw new Of1Error(
+            `The download of /${endpoint} kept being cut off (${(err as Error).message}). ` +
+              'The connection to OpenF1 may be slow; try again.'
+          );
+        }
+        await sleep(1000 * 2 ** attempt);
+        continue;
+      }
       if (!Array.isArray(body)) {
         throw new Of1Error(`/${endpoint} returned an unexpected payload`);
       }

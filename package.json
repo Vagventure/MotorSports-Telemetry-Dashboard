@@ -9,6 +9,7 @@
     "dev:all": "concurrently -n web,api -c cyan,green \"npm run dev\" \"npm run server\"",
     "pretest": "node server/test/prepare-database.js",
     "test": "node --test \"server/test/*.test.js\"",
+    "data:upload": "node scripts/upload-data.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

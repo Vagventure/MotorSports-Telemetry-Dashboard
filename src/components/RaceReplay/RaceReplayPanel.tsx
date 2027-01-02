@@ -51,6 +51,9 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({ race }) => {
   const abortRef = useRef<AbortController | null>(null);
   const carDataAbortRef = useRef(new AbortController());
   const lastStateTickRef = useRef(0);
+  // True while the loaded replay comes from a stored pack; false when it came from OpenF1.
+  const [usesPack, setUsesPack] = useState(race.replayPack);
+  const usesPackRef = useRef(race.replayPack);
 
   const [dataVersion, setDataVersion] = useState(0);
   const [progress, setProgress] = useState<LoadProgress>({
@@ -137,16 +140,29 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({ race }) => {
       },
     };
 
-    // A race with an offline pack loads from the app's own static files and
-    // never touches OpenF1; every other race goes to the API.
+    const markSource = (pack: boolean) => {
+      usesPackRef.current = pack;
+      setUsesPack(pack);
+    };
+    const loadFromOpenF1 = async () => {
+      markSource(false);
+      setProgress({ phase: 'metadata', loaded: 0, total: 1, message: 'Finding the race on OpenF1…' });
+      const sessionKey = await resolveSessionKey(race, ctrl.signal);
+      return loadReplaySession(sessionKey, callbacks, ctrl.signal);
+    };
+
+    // A race with an offline pack loads from our own server and never touches
+    // OpenF1. The packs are too big for the online server, so when this one is
+    // not there (or cannot be read) the race comes from OpenF1, like every race without a pack.
     let loading: Promise<ReplaySession>;
     if (race.replayPack) {
-      loading = loadReplayPack(race, callbacks, ctrl.signal);
+      markSource(true);
+      loading = loadReplayPack(race, callbacks, ctrl.signal).catch((err: Error) => {
+        if (ctrl.signal.aborted) throw err;
+        return loadFromOpenF1();
+      });
     } else {
-      setProgress({ phase: 'metadata', loaded: 0, total: 1, message: 'Finding the race on OpenF1…' });
-      loading = resolveSessionKey(race, ctrl.signal).then((sessionKey) =>
-        loadReplaySession(sessionKey, callbacks, ctrl.signal)
-      );
+      loading = loadFromOpenF1();
     }
 
     loading
@@ -220,7 +236,7 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({ race }) => {
         if (requestedCarData.current.has(driverNumber)) continue;
         requestedCarData.current.add(driverNumber);
         try {
-          const packed = race.replayPack
+          const packed = usesPackRef.current
             ? await loadPackCarData(race, current, driverNumber, signal)
             : await loadDriverCarData(current, driverNumber, signal);
           if (packed && !signal.aborted) setDataVersion((v) => v + 1);
@@ -364,7 +380,7 @@ export const RaceReplayPanel: React.FC<RaceReplayPanelProps> = ({ race }) => {
               Race Replay Simulation
             </h3>
             <p className="font-f1-sans text-xs text-[#888899] mt-0.5">
-              Reconstructed from {race.replayPack ? 'F1 timing data (offline pack)' : 'OpenF1'} position and
+              Reconstructed from {usesPack ? 'F1 timing data' : 'OpenF1'} position and
               car telemetry. {race.year} {race.name} ·{' '}
               {race.circuit}
               {race.predictions && (
@@ -566,7 +582,7 @@ const EmptyState: React.FC<{ race: CatalogRace; onLoad: () => void }> = ({ race,
     </p>
     <p className="font-mono-f1 text-[11px] text-[#5A5A68] max-w-md">
       {race.replayPack
-        ? 'Loads from an offline pack built from F1 timing data, so it makes no OpenF1 requests and works even during a live session.'
+        ? 'Loads a stored copy of the F1 timing data if the server has one, and otherwise streams the race from OpenF1, which takes about a minute.'
         : "Around 28 requests against OpenF1's free tier, which is capped at 30 per minute — the first cars appear within seconds, the full grid takes about a minute."}
     </p>
     {race.predictions && (
