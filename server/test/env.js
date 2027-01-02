@@ -15,4 +15,6 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'only-used-by-the-tests';
 process.env.GOOGLE_CLIENT_ID = 'test-client-id';
 process.env.APP_URL = 'http://localhost:3000';
+process.env.TURNSTILE_SITE_KEY = ''; // the human check is off, except in human.test.js
+process.env.TURNSTILE_SECRET_KEY = '';
 process.env.SMTP_HOST = 'mail.invalid'; // never contacted: the tests that send email replace the sender
