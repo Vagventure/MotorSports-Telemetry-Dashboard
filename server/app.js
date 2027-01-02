@@ -6,6 +6,8 @@ import { rateLimit } from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.js';
 import dataRoutes from './routes/data.js';
+import humanRoutes from './routes/human.js';
+import { requireHuman } from './lib/human.js';
 import { checkDatabase } from './lib/db.js';
 import { requireLogin } from './lib/session.js';
 
@@ -60,7 +62,12 @@ app.get('/api/health/db', async (req, res) => {
   }
 });
 
-// 4c. Accounts: register, login, logout and "who am I". These stay open to everyone (you cannot log in before you have an account).
+// 4c. The "are you human?" check. Everything below this line needs its cookie (see lib/human.js).
+//     The health checks above stay open, because Render has to be able to call them.
+app.use('/api/human', humanRoutes);
+app.use('/api', requireHuman);
+
+// 4d. Accounts: register, login, logout and "who am I". These stay open to everyone (you cannot log in before you have an account).
 app.use('/api/auth', authRoutes);
 
 // 5. The data routes (races, standings, replays, ...), see routes/data.js.
